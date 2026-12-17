@@ -36,12 +36,12 @@ export function LeadsView() {
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h2 className="text-2xl font-semibold text-white">
+          <h2 className="text-3xl font-bold tracking-tight text-white">
             {isSuperuser ? "Leads" : "My assigned leads"}
           </h2>
-          <p className="mt-1 text-sm text-slate-400">
+          <p className="mt-1.5 text-base text-slate-400">
             Track pipeline, notes, and assignment from one CRM table.
           </p>
         </div>
@@ -52,7 +52,7 @@ export function LeadsView() {
               setError(null);
               setCreateOpen(true);
             }}
-            className="rounded-lg bg-indigo-500 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-400"
+            className="rounded-xl bg-indigo-500 px-4 py-2.5 text-sm font-semibold text-white hover:bg-indigo-400"
           >
             Add lead
           </button>
@@ -60,47 +60,47 @@ export function LeadsView() {
       </div>
 
       <div className="overflow-x-auto rounded-2xl border border-slate-800 bg-[#1E293B]">
-        <table className="min-w-full text-left text-sm">
-          <thead className="border-b border-slate-800 text-slate-400">
+        <table className="min-w-[1000px] w-full text-left text-sm">
+          <thead className="border-b border-slate-800 text-xs uppercase tracking-wider text-slate-400">
             <tr>
-              <th className="px-4 py-3 font-medium">Customer</th>
-              <th className="px-4 py-3 font-medium">Contact</th>
-              <th className="px-4 py-3 font-medium">Service</th>
-              <th className="px-4 py-3 font-medium">Status</th>
-              <th className="px-4 py-3 font-medium">Assigned</th>
-              <th className="px-4 py-3 font-medium">Notes</th>
+              <th className="min-w-[180px] px-5 py-4 font-semibold">Customer</th>
+              <th className="min-w-[200px] px-5 py-4 font-semibold">Contact</th>
+              <th className="min-w-[180px] px-5 py-4 font-semibold">Service</th>
+              <th className="min-w-[130px] px-5 py-4 font-semibold">Status</th>
+              <th className="min-w-[160px] px-5 py-4 font-semibold">Assigned</th>
+              <th className="min-w-[120px] px-5 py-4 font-semibold">Notes</th>
             </tr>
           </thead>
           <tbody>
             {isLoading ? (
               <tr>
-                <td className="px-4 py-6 text-slate-400" colSpan={6}>
+                <td className="px-5 py-8 text-base text-slate-400" colSpan={6}>
                   Loading leads…
                 </td>
               </tr>
             ) : null}
             {leads.map((lead) => (
               <tr key={lead.id} className="border-b border-slate-800/80">
-                <td className="px-4 py-3">
-                  <p className="font-medium text-white">{lead.name}</p>
+                <td className="px-5 py-4">
+                  <p className="text-base font-semibold text-white">{lead.name}</p>
                   <p className="text-xs text-slate-400">
                     {lead.company ?? lead.sourceComponent ?? lead.source ?? "—"}
                   </p>
                 </td>
-                <td className="px-4 py-3 text-slate-300">
+                <td className="px-5 py-4 text-slate-200">
                   <p>{lead.email ?? "—"}</p>
                   <p className="text-xs text-slate-400">{lead.phone ?? "—"}</p>
                 </td>
-                <td className="px-4 py-3 text-slate-300">
+                <td className="px-5 py-4 text-slate-200">
                   <p>{lead.packageName ?? lead.service ?? "—"}</p>
                   {lead.priceInr != null ? (
                     <p className="text-xs text-slate-400">₹{lead.priceInr}</p>
                   ) : null}
                 </td>
-                <td className="px-4 py-3">
+                <td className="px-5 py-4">
                   <Badge value={lead.status} />
                 </td>
-                <td className="px-4 py-3">
+                <td className="px-5 py-4">
                   {isSuperuser ? (
                     <select
                       value={lead.assignedToId ?? ""}
@@ -110,7 +110,7 @@ export function LeadsView() {
                           assignedToId: event.target.value || null,
                         })
                       }
-                      className="rounded-md border border-slate-700 bg-slate-800 px-2 py-1 text-xs"
+                      className="rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-sm"
                     >
                       <option value="">Unassigned</option>
                       {activeEmployees.map((employee) => (
@@ -123,14 +123,14 @@ export function LeadsView() {
                     <Badge value={lead.assignedTo?.name ?? "Unassigned"} />
                   )}
                 </td>
-                <td className="px-4 py-3">
+                <td className="px-5 py-4">
                   <button
                     type="button"
                     onClick={() => {
                       setError(null);
                       setEditing(lead);
                     }}
-                    className="rounded-md border border-slate-700 px-2 py-1 text-xs hover:bg-slate-800"
+                    className="rounded-lg border border-slate-700 px-3 py-1.5 text-xs font-medium hover:bg-slate-800"
                   >
                     Update
                   </button>
