@@ -4,6 +4,12 @@ import { useState } from "react";
 import { useAdminUser } from "@/components/admin/admin-user-context";
 import { Badge } from "@/components/admin/badge";
 import { Modal } from "@/components/admin/modal";
+import { getRoleDefinition, hasPermission } from "@/lib/rbac/permissions";
+import {
+  getAssignableEmployeeRoles,
+  PERMISSIONS,
+  type RoleBadgeColor,
+} from "@/lib/rbac/roles.config";
 import {
   useCreateEmployee,
   useEmployees,
@@ -19,6 +25,14 @@ import { Pencil, Plus, ShieldCheck, Trash2 } from "lucide-react";
 
 const inputClass =
   "mt-1 w-full rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-sm text-white outline-none focus:border-indigo-400";
+
+const roleBadgeStyles: Record<RoleBadgeColor, string> = {
+  purple: "bg-purple-500/15 text-purple-300 border-purple-500/30",
+  indigo: "bg-indigo-500/15 text-indigo-300 border-indigo-500/30",
+  emerald: "bg-emerald-500/15 text-emerald-300 border-emerald-500/30",
+  amber: "bg-amber-500/15 text-amber-300 border-amber-500/30",
+  slate: "bg-slate-700/40 text-slate-300 border-slate-600/40",
+};
 
 export function EmployeesView() {
   const user = useAdminUser();
@@ -42,10 +56,12 @@ export function EmployeesView() {
   const [newRoleName, setNewRoleName] = useState("");
   const [error, setError] = useState<string | null>(null);
 
-  if (user.role !== "SUPERUSER") {
+  const assignableRoles = getAssignableEmployeeRoles();
+
+  if (!hasPermission(user, PERMISSIONS.EMPLOYEES_MANAGE)) {
     return (
       <p className="text-sm text-slate-400">
-        Employee management is available to superusers only.
+        Employee management is available to administrators only.
       </p>
     );
   }
@@ -89,7 +105,8 @@ export function EmployeesView() {
           <thead className="border-b border-slate-800 text-slate-400">
             <tr>
               <th className="px-4 py-3 font-medium">Name & ID</th>
-              <th className="px-4 py-3 font-medium">Role</th>
+              <th className="px-4 py-3 font-medium">Access Role</th>
+              <th className="px-4 py-3 font-medium">Job Title</th>
               <th className="px-4 py-3 font-medium">Email</th>
               <th className="px-4 py-3 font-medium">Phone</th>
               <th className="px-4 py-3 font-medium">Language & Region</th>
@@ -101,33 +118,51 @@ export function EmployeesView() {
           <tbody>
             {isLoading ? (
               <tr>
-                <td className="px-4 py-6 text-slate-400" colSpan={8}>
+                <td className="px-4 py-6 text-slate-400" colSpan={9}>
                   Loading employees…
                 </td>
               </tr>
             ) : null}
-            {employees.map((employee) => (
-              <tr key={employee.id} className="border-b border-slate-800/80">
-                <td className="px-4 py-3">
-                  <p className="text-white font-medium">{employee.name}</p>
-                  {employee.employeeId ? (
-                    <p
-                      className="font-mono text-[11px] text-slate-400 select-all"
-                      title={employee.employeeId}
-                    >
-                      ID: {employee.employeeId.slice(0, 8)}...
-                    </p>
-                  ) : null}
-                </td>
-                <td className="px-4 py-3 text-xs">
-                  {employee.employeeRole ? (
-                    <span className="inline-flex items-center rounded-md bg-purple-500/10 px-2 py-0.5 text-purple-300 border border-purple-500/20 font-medium">
-                      {employee.employeeRole.name}
-                    </span>
-                  ) : (
-                    <span className="text-slate-500">—</span>
-                  )}
-                </td>
+            {employees.map((employee) => {
+              const roleDef = getRoleDefinition({
+                role: employee.role ?? "EMPLOYEE",
+                roleKey: employee.roleKey,
+              });
+
+              return (
+                <tr key={employee.id} className="border-b border-slate-800/80">
+                  <td className="px-4 py-3">
+                    <p className="text-white font-medium">{employee.name}</p>
+                    {employee.employeeId ? (
+                      <p
+                        className="font-mono text-[11px] text-slate-400 select-all"
+                        title={employee.employeeId}
+                      >
+                        ID: {employee.employeeId.slice(0, 8)}...
+                      </p>
+                    ) : null}
+                  </td>
+                  <td className="px-4 py-3 text-xs">
+                    {roleDef ? (
+                      <span
+                        title={roleDef.description}
+                        className={`inline-flex items-center rounded-md border px-2 py-0.5 font-medium ${roleBadgeStyles[roleDef.badgeColor]}`}
+                      >
+                        {roleDef.label}
+                      </span>
+                    ) : (
+                      <span className="text-slate-500">—</span>
+                    )}
+                  </td>
+                  <td className="px-4 py-3 text-xs">
+                    {employee.employeeRole ? (
+                      <span className="inline-flex items-center rounded-md bg-purple-500/10 px-2 py-0.5 text-purple-300 border border-purple-500/20 font-medium">
+                        {employee.employeeRole.name}
+                      </span>
+                    ) : (
+                      <span className="text-slate-500">—</span>
+                    )}
+                  </td>
                 <td className="px-4 py-3 text-slate-300">{employee.email}</td>
                 <td className="px-4 py-3 text-slate-300">
                   {employee.phone ?? "—"}
@@ -152,7 +187,14 @@ export function EmployeesView() {
                   <Badge value={employee.isActive ? "ACTIVE" : "INACTIVE"} />
                 </td>
                 <td className="px-4 py-3 text-slate-300">
-                  {employee._count.assignedTasks}
+                  <span title="Assigned tasks">
+                    {employee._count.assignedTasks} assigned
+                  </span>
+                  {employee._count.createdTasks ? (
+                    <span className="block text-[11px] text-slate-400">
+                      {employee._count.createdTasks} created
+                    </span>
+                  ) : null}
                 </td>
                 <td className="px-4 py-3">
                   <div className="flex flex-wrap gap-2">
@@ -192,7 +234,8 @@ export function EmployeesView() {
                   </div>
                 </td>
               </tr>
-            ))}
+              );
+            })}
           </tbody>
         </table>
       </div>
@@ -207,6 +250,7 @@ export function EmployeesView() {
               const form = new FormData(event.currentTarget);
               setError(null);
               try {
+                const accessRoleVal = form.get("roleKey");
                 const roleVal = form.get("employeeRoleId");
                 const langVal = form.get("languageId");
                 const regVal = form.get("regionId");
@@ -215,6 +259,7 @@ export function EmployeesView() {
                   email: String(form.get("email") ?? ""),
                   phone: String(form.get("phone") ?? ""),
                   password: String(form.get("password") ?? ""),
+                  roleKey: accessRoleVal ? String(accessRoleVal) : null,
                   employeeRoleId: roleVal ? String(roleVal) : null,
                   languageId: langVal ? String(langVal) : null,
                   regionId: regVal ? String(regVal) : null,
@@ -246,9 +291,28 @@ export function EmployeesView() {
               Phone
               <input name="phone" className={inputClass} />
             </label>
+            <label className="block text-sm text-slate-300">
+              Access Role (Permissions) *
+              <select
+                name="roleKey"
+                required
+                defaultValue={assignableRoles[0]?.key ?? ""}
+                className={inputClass}
+              >
+                {assignableRoles.map((r) => (
+                  <option key={r.key} value={r.key}>
+                    {r.label}
+                  </option>
+                ))}
+              </select>
+              <span className="mt-1 block text-[11px] text-slate-400">
+                Only accounts with the Caller role (or any role granted
+                assignment power in role config) can be assigned tasks.
+              </span>
+            </label>
             <div className="grid grid-cols-3 gap-3">
               <label className="block text-sm text-slate-300">
-                Role
+                Job Title
                 <select name="employeeRoleId" className={inputClass}>
                   <option value="">-- None --</option>
                   {roles.map((r) => (
@@ -316,6 +380,7 @@ export function EmployeesView() {
               const form = new FormData(event.currentTarget);
               setError(null);
               try {
+                const accessRoleVal = form.get("roleKey");
                 const roleVal = form.get("employeeRoleId");
                 const langVal = form.get("languageId");
                 const regVal = form.get("regionId");
@@ -323,6 +388,7 @@ export function EmployeesView() {
                   id: editEmployee.id,
                   name: String(form.get("name") ?? ""),
                   phone: String(form.get("phone") ?? ""),
+                  roleKey: accessRoleVal ? String(accessRoleVal) : null,
                   employeeRoleId: roleVal ? String(roleVal) : null,
                   languageId: langVal ? String(langVal) : null,
                   regionId: regVal ? String(regVal) : null,
@@ -362,9 +428,24 @@ export function EmployeesView() {
                 className={inputClass}
               />
             </label>
+            <label className="block text-sm text-slate-300">
+              Access Role (Permissions)
+              <select
+                name="roleKey"
+                defaultValue={editEmployee.roleKey ?? ""}
+                className={inputClass}
+              >
+                <option value="">-- Legacy / Unassigned --</option>
+                {assignableRoles.map((r) => (
+                  <option key={r.key} value={r.key}>
+                    {r.label}
+                  </option>
+                ))}
+              </select>
+            </label>
             <div className="grid grid-cols-3 gap-3">
               <label className="block text-sm text-slate-300">
-                Role
+                Job Title
                 <select
                   name="employeeRoleId"
                   defaultValue={editEmployee.employeeRoleId ?? ""}
@@ -425,9 +506,35 @@ export function EmployeesView() {
       {manageRolesOpen ? (
         <Modal title="Manage Roles" onClose={() => setManageRolesOpen(false)}>
           <div className="space-y-4">
+            <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-3 space-y-2">
+              <p className="text-xs font-semibold uppercase tracking-wider text-indigo-300">
+                Configured Access Roles (lib/rbac/roles.config.ts)
+              </p>
+              <div className="space-y-2">
+                {assignableRoles.map((r) => (
+                  <div
+                    key={r.key}
+                    className="rounded-lg border border-slate-800 bg-slate-950/60 p-2.5 text-xs"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span
+                        className={`inline-flex items-center rounded-md border px-2 py-0.5 font-medium ${roleBadgeStyles[r.badgeColor]}`}
+                      >
+                        {r.label}
+                      </span>
+                      <span className="font-mono text-[10px] text-slate-400">
+                        {r.key}
+                      </span>
+                    </div>
+                    <p className="mt-1.5 text-slate-400">{r.description}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
+
             <p className="text-xs text-slate-400">
-              Create and manage employee roles. Roles created here can be
-              assigned during or after employee creation.
+              Job Titles below are optional display labels assigned alongside
+              Access Roles.
             </p>
 
             <form

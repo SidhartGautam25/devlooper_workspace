@@ -64,7 +64,49 @@ async function main() {
         email: "employee@agency.com",
         passwordHash,
         role: Role.EMPLOYEE,
+        roleKey: "CALLER",
         phone: "+1 (555) 010-0042",
+        isActive: true,
+      },
+    });
+  } else if (!employee.roleKey) {
+    employee = await prisma.user.update({
+      where: { id: employee.id },
+      data: { roleKey: "CALLER" },
+    });
+  }
+
+  let taskCreator = await prisma.user.findUnique({
+    where: { email: "creator@agency.com" },
+  });
+  if (!taskCreator) {
+    taskCreator = await prisma.user.create({
+      data: {
+        employeeId: randomUUID(),
+        name: "Maya Lin",
+        email: "creator@agency.com",
+        passwordHash,
+        role: Role.EMPLOYEE,
+        roleKey: "TASK_CREATOR",
+        phone: "+1 (555) 010-0043",
+        isActive: true,
+      },
+    });
+  }
+
+  let caller = await prisma.user.findUnique({
+    where: { email: "caller@agency.com" },
+  });
+  if (!caller) {
+    caller = await prisma.user.create({
+      data: {
+        employeeId: randomUUID(),
+        name: "Jordan Patel",
+        email: "caller@agency.com",
+        passwordHash,
+        role: Role.EMPLOYEE,
+        roleKey: "CALLER",
+        phone: "+1 (555) 010-0044",
         isActive: true,
       },
     });
@@ -201,6 +243,7 @@ async function main() {
           priority: TaskPriority.HIGH,
           dueDate: new Date(Date.now() + 1000 * 60 * 60 * 24 * 5),
           createdById: superuser.id,
+          creatorName: superuser.name,
           assignedToId: employee.id,
         },
         {
@@ -210,6 +253,7 @@ async function main() {
           priority: TaskPriority.URGENT,
           dueDate: new Date(Date.now() + 1000 * 60 * 60 * 24 * 2),
           createdById: superuser.id,
+          creatorName: superuser.name,
           assignedToId: employee.id,
         },
         {
@@ -218,6 +262,7 @@ async function main() {
           status: TaskStatus.COMPLETED,
           priority: TaskPriority.LOW,
           createdById: superuser.id,
+          creatorName: superuser.name,
           assignedToId: employee.id,
         },
       ],
@@ -278,6 +323,8 @@ async function main() {
   console.log("Seed complete:", {
     superuser: superuser.email,
     employee: employee.email,
+    taskCreator: taskCreator.email,
+    caller: caller.email,
   });
 }
 

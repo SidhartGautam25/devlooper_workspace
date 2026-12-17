@@ -59,6 +59,8 @@ export type Employee = {
   name: string;
   email: string;
   phone: string | null;
+  role?: Role;
+  roleKey?: string | null;
   isActive: boolean;
   languageId?: string | null;
   language?: { id: string; name: string } | null;
@@ -69,8 +71,18 @@ export type Employee = {
   createdAt: string;
   _count: {
     assignedTasks: number;
+    createdTasks?: number;
     assignedLeads: number;
   };
+};
+
+export type AssignableCaller = {
+  id: string;
+  name: string;
+  email: string;
+  role: Role;
+  roleKey?: string | null;
+  isActive: boolean;
 };
 
 export type TaskGroup = {
@@ -117,11 +129,24 @@ export type Task = {
   callDetail: string | null;
   result: TaskResult | null;
   createdById: string;
+  creatorName?: string | null;
   assignedToId: string | null;
   createdAt: string;
   updatedAt: string;
-  assignedTo: { id: string; name: string; email: string; role: Role } | null;
-  createdBy: { id: string; name: string; email: string; role: Role };
+  assignedTo: {
+    id: string;
+    name: string;
+    email: string;
+    role: Role;
+    roleKey?: string | null;
+  } | null;
+  createdBy: {
+    id: string;
+    name: string;
+    email: string;
+    role: Role;
+    roleKey?: string | null;
+  };
 };
 
 export type Lead = {

@@ -1,14 +1,30 @@
 import { randomUUID } from "crypto";
 import bcrypt from "bcryptjs";
 import { Role } from "@prisma/client";
-import { BadRequestError, ForbiddenError, NotFoundError } from "@/lib/errors";
+import { BadRequestError, NotFoundError } from "@/lib/errors";
+import { assertPermission } from "@/lib/rbac/permissions";
+import {
+  isAssignableEmployeeRole,
+  PERMISSIONS,
+} from "@/lib/rbac/roles.config";
 import { UserRepository } from "@/lib/repositories/UserRepository";
 import type { CurrentUser } from "@/lib/types";
 
-function assertSuperuser(currentUser: CurrentUser) {
-  if (currentUser.role !== Role.SUPERUSER) {
-    throw new ForbiddenError("Only superusers can manage employees");
+function assertCanManageEmployees(currentUser: CurrentUser) {
+  assertPermission(
+    currentUser,
+    PERMISSIONS.EMPLOYEES_MANAGE,
+    "Only administrators can manage employees",
+  );
+}
+
+function normalizeRoleKey(roleKey?: string | null): string | null {
+  const trimmed = roleKey?.trim();
+  if (!trimmed) return null;
+  if (!isAssignableEmployeeRole(trimmed)) {
+    throw new BadRequestError(`Invalid access role "${trimmed}"`);
   }
+  return trimmed;
 }
 
 function validatePassword(password: string) {
@@ -19,15 +35,22 @@ function validatePassword(password: string) {
 
 export const UserService = {
   async listEmployees(currentUser: CurrentUser) {
-    assertSuperuser(currentUser);
+    assertCanManageEmployees(currentUser);
     return UserRepository.listEmployees();
   },
 
   async listActiveEmployees(currentUser: CurrentUser) {
-    if (currentUser.role !== Role.SUPERUSER) {
-      throw new ForbiddenError("Only superusers can list employees");
-    }
+    assertCanManageEmployees(currentUser);
     return UserRepository.listActiveEmployees();
+  },
+
+  async listAssignableCallers(currentUser: CurrentUser) {
+    assertPermission(
+      currentUser,
+      PERMISSIONS.EMPLOYEES_LIST_ASSIGNEES,
+      "You are not authorized to view assignable callers",
+    );
+    return UserRepository.listAssignableCallers();
   },
 
   async createEmployee(
@@ -37,17 +60,19 @@ export const UserService = {
       email: string;
       password: string;
       phone?: string;
+      roleKey?: string | null;
       languageId?: string | null;
       regionId?: string | null;
       employeeRoleId?: string | null;
     },
   ) {
-    assertSuperuser(currentUser);
+    assertCanManageEmployees(currentUser);
 
     const name = data.name?.trim();
     const email = data.email?.trim().toLowerCase();
     const password = data.password ?? "";
     const phone = data.phone?.trim() || null;
+    const roleKey = normalizeRoleKey(data.roleKey);
     const languageId = data.languageId?.trim() || null;
     const regionId = data.regionId?.trim() || null;
     const employeeRoleId = data.employeeRoleId?.trim() || null;
@@ -71,6 +96,7 @@ export const UserService = {
       phone,
       passwordHash,
       role: Role.EMPLOYEE,
+      roleKey,
       isActive: true,
       ...(languageId ? { language: { connect: { id: languageId } } } : {}),
       ...(regionId ? { region: { connect: { id: regionId } } } : {}),
@@ -85,6 +111,7 @@ export const UserService = {
       name: employee.name,
       email: employee.email,
       phone: employee.phone,
+      roleKey: employee.roleKey,
       languageId: employee.languageId,
       regionId: employee.regionId,
       employeeRoleId: employee.employeeRoleId,
@@ -99,12 +126,13 @@ export const UserService = {
     data: {
       name?: string;
       phone?: string | null;
+      roleKey?: string | null;
       languageId?: string | null;
       regionId?: string | null;
       employeeRoleId?: string | null;
     },
   ) {
-    assertSuperuser(currentUser);
+    assertCanManageEmployees(currentUser);
 
     const employee = await UserRepository.findById(employeeId);
     if (!employee || employee.role !== Role.EMPLOYEE) {
@@ -118,6 +146,9 @@ export const UserService = {
     }
     if (data.phone !== undefined) {
       updateData.phone = data.phone?.trim() || null;
+    }
+    if (data.roleKey !== undefined) {
+      updateData.roleKey = normalizeRoleKey(data.roleKey);
     }
     if (data.languageId !== undefined) {
       const lid = data.languageId?.trim() || null;
@@ -143,6 +174,7 @@ export const UserService = {
       name: updated.name,
       email: updated.email,
       phone: updated.phone,
+      roleKey: updated.roleKey,
       languageId: updated.languageId,
       regionId: updated.regionId,
       employeeRoleId: updated.employeeRoleId,
@@ -156,7 +188,7 @@ export const UserService = {
     employeeId: string,
     newPassword: string,
   ) {
-    assertSuperuser(currentUser);
+    assertCanManageEmployees(currentUser);
     validatePassword(newPassword);
 
     const employee = await UserRepository.findById(employeeId);
@@ -174,7 +206,7 @@ export const UserService = {
     employeeId: string,
     isActive: boolean,
   ) {
-    assertSuperuser(currentUser);
+    assertCanManageEmployees(currentUser);
 
     const employee = await UserRepository.findById(employeeId);
     if (!employee || employee.role !== Role.EMPLOYEE) {

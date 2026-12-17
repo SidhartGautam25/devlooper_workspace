@@ -3,6 +3,8 @@
 import { useMemo } from "react";
 import { Briefcase, CheckCircle2, Users, UsersRound } from "lucide-react";
 import { useAdminUser } from "@/components/admin/admin-user-context";
+import { hasAnyPermission, hasPermission } from "@/lib/rbac/permissions";
+import { PERMISSIONS } from "@/lib/rbac/roles.config";
 import { useStats } from "@/lib/hooks/use-stats";
 import { useTasks } from "@/lib/hooks/use-tasks";
 import { useLeads } from "@/lib/hooks/use-leads";
@@ -10,20 +12,39 @@ import { Badge } from "@/components/admin/badge";
 
 export function OverviewView() {
   const user = useAdminUser();
+  const canViewAllStats = hasPermission(user, PERMISSIONS.STATS_VIEW_ALL);
+  const canViewLeads = hasAnyPermission(user, [
+    PERMISSIONS.LEADS_VIEW_ALL,
+    PERMISSIONS.LEADS_VIEW_ASSIGNED,
+  ]);
+  const canViewAllTasks = hasPermission(user, PERMISSIONS.TASKS_VIEW_ALL);
+  const canViewCreatedTasks = hasPermission(
+    user,
+    PERMISSIONS.TASKS_VIEW_CREATED,
+  );
+  const canManageEmployees = hasPermission(user, PERMISSIONS.EMPLOYEES_MANAGE);
+
   const { data: stats, isLoading } = useStats();
   const { data: tasks = [] } = useTasks();
-  const { data: leads = [] } = useLeads();
-  const isSuperuser = user.role === "SUPERUSER";
+  const { data: leads = [] } = useLeads(canViewLeads);
 
   const cards = useMemo(
     () => [
+      ...(canViewLeads
+        ? [
+            {
+              label: canViewAllStats ? "Total leads" : "My leads",
+              value: stats?.totalLeads ?? 0,
+              icon: UsersRound,
+            },
+          ]
+        : []),
       {
-        label: isSuperuser ? "Total leads" : "My leads",
-        value: stats?.totalLeads ?? 0,
-        icon: UsersRound,
-      },
-      {
-        label: isSuperuser ? "Total tasks" : "My tasks",
+        label: canViewAllTasks
+          ? "Total tasks"
+          : canViewCreatedTasks
+            ? "My created tasks"
+            : "My assigned tasks",
         value: stats?.totalTasks ?? 0,
         icon: Briefcase,
       },
@@ -32,7 +53,7 @@ export function OverviewView() {
         value: stats?.completedTasks ?? 0,
         icon: CheckCircle2,
       },
-      ...(isSuperuser
+      ...(canManageEmployees
         ? [
             {
               label: "Employees",
@@ -42,7 +63,14 @@ export function OverviewView() {
           ]
         : []),
     ],
-    [isSuperuser, stats],
+    [
+      canManageEmployees,
+      canViewAllStats,
+      canViewAllTasks,
+      canViewCreatedTasks,
+      canViewLeads,
+      stats,
+    ],
   );
 
   return (
@@ -50,9 +78,11 @@ export function OverviewView() {
       <div>
         <h2 className="text-2xl font-semibold text-white">Overview</h2>
         <p className="mt-1 text-sm text-slate-400">
-          {isSuperuser
+          {canViewAllStats
             ? "Workspace-wide delivery and pipeline at a glance."
-            : "Your assigned work and pipeline."}
+            : canViewCreatedTasks
+              ? "Tasks you created and their execution progress."
+              : "Your assigned work and pipeline."}
         </p>
       </div>
 
@@ -76,7 +106,9 @@ export function OverviewView() {
         })}
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div
+        className={`grid gap-4 ${canViewLeads ? "lg:grid-cols-2" : "lg:grid-cols-1"}`}
+      >
         <section className="rounded-2xl border border-slate-800 bg-[#1E293B] p-5">
           <h3 className="text-sm font-semibold text-white">Recent tasks</h3>
           <ul className="mt-4 space-y-3">
@@ -99,28 +131,30 @@ export function OverviewView() {
             ) : null}
           </ul>
         </section>
-        <section className="rounded-2xl border border-slate-800 bg-[#1E293B] p-5">
-          <h3 className="text-sm font-semibold text-white">Recent leads</h3>
-          <ul className="mt-4 space-y-3">
-            {leads.slice(0, 5).map((lead) => (
-              <li
-                key={lead.id}
-                className="flex items-center justify-between gap-3"
-              >
-                <div>
-                  <p className="text-sm text-slate-100">{lead.name}</p>
-                  <p className="text-xs text-slate-400">
-                    {lead.service ?? lead.source ?? "—"}
-                  </p>
-                </div>
-                <Badge value={lead.status} />
-              </li>
-            ))}
-            {leads.length === 0 ? (
-              <li className="text-sm text-slate-400">No leads yet.</li>
-            ) : null}
-          </ul>
-        </section>
+        {canViewLeads ? (
+          <section className="rounded-2xl border border-slate-800 bg-[#1E293B] p-5">
+            <h3 className="text-sm font-semibold text-white">Recent leads</h3>
+            <ul className="mt-4 space-y-3">
+              {leads.slice(0, 5).map((lead) => (
+                <li
+                  key={lead.id}
+                  className="flex items-center justify-between gap-3"
+                >
+                  <div>
+                    <p className="text-sm text-slate-100">{lead.name}</p>
+                    <p className="text-xs text-slate-400">
+                      {lead.service ?? lead.source ?? "—"}
+                    </p>
+                  </div>
+                  <Badge value={lead.status} />
+                </li>
+              ))}
+              {leads.length === 0 ? (
+                <li className="text-sm text-slate-400">No leads yet.</li>
+              ) : null}
+            </ul>
+          </section>
+        ) : null}
       </div>
     </div>
   );

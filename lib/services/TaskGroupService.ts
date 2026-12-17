@@ -1,5 +1,7 @@
-import { Role, type TaskPriority } from "@prisma/client";
+import { type TaskPriority } from "@prisma/client";
 import { BadRequestError, ForbiddenError, NotFoundError } from "@/lib/errors";
+import { assertPermission, hasPermission } from "@/lib/rbac/permissions";
+import { PERMISSIONS } from "@/lib/rbac/roles.config";
 import { BusinessTypeRepository } from "@/lib/repositories/BusinessTypeRepository";
 import { LanguageRepository } from "@/lib/repositories/LanguageRepository";
 import { RegionRepository } from "@/lib/repositories/RegionRepository";
@@ -9,10 +11,7 @@ import type { CurrentUser } from "@/lib/types";
 
 export const TaskGroupService = {
   async list(currentUser: CurrentUser) {
-    if (
-      currentUser.role !== Role.SUPERUSER &&
-      currentUser.role !== Role.EMPLOYEE
-    ) {
+    if (!currentUser.id) {
       throw new ForbiddenError("You cannot view task groups");
     }
     return TaskGroupRepository.listAll();
@@ -31,9 +30,11 @@ export const TaskGroupService = {
       assignedToId?: string | null;
     },
   ) {
-    if (currentUser.role !== Role.SUPERUSER) {
-      throw new ForbiddenError("Only superusers can create task groups");
-    }
+    assertPermission(
+      currentUser,
+      PERMISSIONS.TASK_OPTIONS_MANAGE,
+      "Only administrators can create task groups",
+    );
 
     const name = data.name?.trim();
     if (!name) {
@@ -72,8 +73,12 @@ export const TaskGroupService = {
     const assignedToId = data.assignedToId?.trim() || null;
     if (assignedToId) {
       const assignee = await UserRepository.findById(assignedToId);
-      if (!assignee || assignee.role !== Role.EMPLOYEE) {
-        throw new BadRequestError("Default assignee must be an employee");
+      if (
+        !assignee ||
+        !assignee.isActive ||
+        !hasPermission(assignee, PERMISSIONS.TASKS_BE_ASSIGNED)
+      ) {
+        throw new BadRequestError("Default assignee must be an active Caller");
       }
     }
 
@@ -107,9 +112,11 @@ export const TaskGroupService = {
       assignedToId?: string | null;
     },
   ) {
-    if (currentUser.role !== Role.SUPERUSER) {
-      throw new ForbiddenError("Only superusers can update task groups");
-    }
+    assertPermission(
+      currentUser,
+      PERMISSIONS.TASK_OPTIONS_MANAGE,
+      "Only administrators can update task groups",
+    );
 
     const taskGroup = await TaskGroupRepository.findById(id);
     if (!taskGroup) {
@@ -174,8 +181,12 @@ export const TaskGroupService = {
       const aId = data.assignedToId?.trim() || null;
       if (aId) {
         const assignee = await UserRepository.findById(aId);
-        if (!assignee || assignee.role !== Role.EMPLOYEE) {
-          throw new BadRequestError("Default assignee must be an employee");
+        if (
+          !assignee ||
+          !assignee.isActive ||
+          !hasPermission(assignee, PERMISSIONS.TASKS_BE_ASSIGNED)
+        ) {
+          throw new BadRequestError("Default assignee must be an active Caller");
         }
         assigneeUpdate = { connect: { id: aId } };
       } else {
@@ -200,9 +211,11 @@ export const TaskGroupService = {
   },
 
   async delete(currentUser: CurrentUser, id: string) {
-    if (currentUser.role !== Role.SUPERUSER) {
-      throw new ForbiddenError("Only superusers can delete task groups");
-    }
+    assertPermission(
+      currentUser,
+      PERMISSIONS.TASK_OPTIONS_MANAGE,
+      "Only administrators can delete task groups",
+    );
 
     const taskGroup = await TaskGroupRepository.findById(id);
     if (!taskGroup) {

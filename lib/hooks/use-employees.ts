@@ -19,6 +19,7 @@ export function useCreateEmployee() {
       email: string;
       password: string;
       phone?: string;
+      roleKey?: string | null;
       languageId?: string | null;
       regionId?: string | null;
       employeeRoleId?: string | null;
@@ -29,6 +30,7 @@ export function useCreateEmployee() {
       }),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["employees"] });
+      void queryClient.invalidateQueries({ queryKey: ["assignable-callers"] });
       void queryClient.invalidateQueries({ queryKey: ["stats"] });
     },
   });
@@ -44,6 +46,7 @@ export function useUpdateEmployee() {
       id: string;
       name?: string;
       phone?: string | null;
+      roleKey?: string | null;
       languageId?: string | null;
       regionId?: string | null;
       employeeRoleId?: string | null;
@@ -54,6 +57,7 @@ export function useUpdateEmployee() {
       }),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["employees"] });
+      void queryClient.invalidateQueries({ queryKey: ["assignable-callers"] });
       void queryClient.invalidateQueries({ queryKey: ["stats"] });
     },
   });
@@ -79,6 +83,7 @@ export function useToggleEmployeeStatus() {
       }),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["employees"] });
+      void queryClient.invalidateQueries({ queryKey: ["assignable-callers"] });
     },
   });
 }

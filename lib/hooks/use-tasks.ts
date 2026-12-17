@@ -3,6 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   apiFetch,
+  type AssignableCaller,
   type Task,
   type TaskPriority,
   type TaskResult,
@@ -13,6 +14,14 @@ export function useTasks() {
   return useQuery({
     queryKey: ["tasks"],
     queryFn: () => apiFetch<Task[]>("/api/tasks"),
+  });
+}
+
+export function useAssignableCallers(enabled = true) {
+  return useQuery({
+    queryKey: ["assignable-callers"],
+    queryFn: () => apiFetch<AssignableCaller[]>("/api/tasks/assignees"),
+    enabled,
   });
 }
 
@@ -33,6 +42,8 @@ export function useCreateTask() {
       contactDetail?: string | null;
       contactPhone?: string | null;
       contactEmail?: string | null;
+      callDuration?: string | null;
+      callDetail?: string | null;
     }) =>
       apiFetch<Task>("/api/tasks", {
         method: "POST",

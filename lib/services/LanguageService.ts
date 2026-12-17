@@ -1,5 +1,6 @@
-import { Role } from "@prisma/client";
 import { BadRequestError, ForbiddenError, NotFoundError } from "@/lib/errors";
+import { assertPermission } from "@/lib/rbac/permissions";
+import { PERMISSIONS } from "@/lib/rbac/roles.config";
 import { LanguageRepository } from "@/lib/repositories/LanguageRepository";
 import type { CurrentUser } from "@/lib/types";
 
@@ -12,9 +13,11 @@ export const LanguageService = {
   },
 
   async createLanguage(currentUser: CurrentUser, rawName: string) {
-    if (currentUser.role !== Role.SUPERUSER) {
-      throw new ForbiddenError("Only superusers can create languages");
-    }
+    assertPermission(
+      currentUser,
+      PERMISSIONS.TASK_OPTIONS_MANAGE,
+      "Only administrators can create languages",
+    );
 
     const name = rawName?.trim();
     if (!name) {
@@ -34,9 +37,11 @@ export const LanguageService = {
   },
 
   async deleteLanguage(currentUser: CurrentUser, id: string) {
-    if (currentUser.role !== Role.SUPERUSER) {
-      throw new ForbiddenError("Only superusers can delete languages");
-    }
+    assertPermission(
+      currentUser,
+      PERMISSIONS.TASK_OPTIONS_MANAGE,
+      "Only administrators can delete languages",
+    );
 
     const existing = await LanguageRepository.findById(id);
     if (!existing) {

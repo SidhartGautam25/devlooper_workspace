@@ -22,6 +22,7 @@ export const EmployeeController = {
         email?: string;
         password?: string;
         phone?: string;
+        roleKey?: string | null;
         languageId?: string | null;
         regionId?: string | null;
         employeeRoleId?: string | null;
@@ -31,6 +32,7 @@ export const EmployeeController = {
         email: body.email ?? "",
         password: body.password ?? "",
         phone: body.phone,
+        roleKey: body.roleKey,
         languageId: body.languageId,
         regionId: body.regionId,
         employeeRoleId: body.employeeRoleId,
@@ -47,6 +49,7 @@ export const EmployeeController = {
       const body = (await request.json()) as {
         name?: string;
         phone?: string | null;
+        roleKey?: string | null;
         languageId?: string | null;
         regionId?: string | null;
         employeeRoleId?: string | null;

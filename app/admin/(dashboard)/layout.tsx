@@ -41,6 +41,7 @@ export default async function DashboardLayout({
 
   const currentUser = {
     ...session.user,
+    roleKey: session.user.roleKey ?? null,
     employeeId: employeeId ?? session.user.employeeId ?? session.user.id,
   };
 

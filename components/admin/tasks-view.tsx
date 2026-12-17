@@ -10,6 +10,7 @@ import {
   Layers,
   Mail,
   MapPin,
+  Pencil,
   Phone,
   PhoneCall,
   Plus,
@@ -17,17 +18,19 @@ import {
   ShieldCheck,
   Tag,
   Trash2,
+  User as UserIcon,
   XCircle,
 } from "lucide-react";
 import { useAdminUser } from "@/components/admin/admin-user-context";
 import { Badge } from "@/components/admin/badge";
 import { Modal } from "@/components/admin/modal";
+import { hasPermission } from "@/lib/rbac/permissions";
+import { PERMISSIONS } from "@/lib/rbac/roles.config";
 import {
   useBusinessTypes,
   useCreateBusinessType,
   useDeleteBusinessType,
 } from "@/lib/hooks/use-business-types";
-import { useEmployees } from "@/lib/hooks/use-employees";
 import {
   useCreateLanguage,
   useDeleteLanguage,
@@ -45,6 +48,7 @@ import {
   useTaskGroups,
 } from "@/lib/hooks/use-task-groups";
 import {
+  useAssignableCallers,
   useCreateTask,
   useDeleteTask,
   useTasks,
@@ -85,10 +89,29 @@ const allStatuses: TaskStatus[] = [
 
 export function TasksView() {
   const user = useAdminUser();
-  const isSuperuser = user.role === "SUPERUSER";
+  const canViewAll = hasPermission(user, PERMISSIONS.TASKS_VIEW_ALL);
+  const canViewCreated = hasPermission(user, PERMISSIONS.TASKS_VIEW_CREATED);
+  const canCreateTask = hasPermission(user, PERMISSIONS.TASKS_CREATE);
+  const canManageOptions = hasPermission(user, PERMISSIONS.TASK_OPTIONS_MANAGE);
+  const canListAssignees = hasPermission(
+    user,
+    PERMISSIONS.EMPLOYEES_LIST_ASSIGNEES,
+  );
+  const canEditAny = hasPermission(user, PERMISSIONS.TASKS_EDIT_ANY);
+  const canEditOwn = hasPermission(user, PERMISSIONS.TASKS_EDIT_OWN);
+  const canDeleteAny = hasPermission(user, PERMISSIONS.TASKS_DELETE_ANY);
+  const canDeleteOwn = hasPermission(user, PERMISSIONS.TASKS_DELETE_OWN);
+  const canAssign = hasPermission(user, PERMISSIONS.TASKS_ASSIGN);
+  const canEditCallDetails = hasPermission(
+    user,
+    PERMISSIONS.TASKS_EDIT_CALL_DETAILS,
+  );
+  const canEditResult = hasPermission(user, PERMISSIONS.TASKS_EDIT_RESULT);
+  const canEditStatus = hasPermission(user, PERMISSIONS.TASKS_EDIT_STATUS);
 
   const { data: tasks = [], isLoading } = useTasks();
-  const { data: employees = [] } = useEmployees(isSuperuser);
+  const { data: assignableCallers = [] } =
+    useAssignableCallers(canListAssignees);
   const { data: businessTypes = [] } = useBusinessTypes();
   const { data: languages = [] } = useLanguages();
   const { data: regions = [] } = useRegions();
@@ -128,7 +151,8 @@ export function TasksView() {
   const [taskGroupFilter, setTaskGroupFilter] = useState<string>("ALL");
 
   // Modals state
-  const [createOpen, setCreateOpen] = useState(false);
+  const [taskModalOpen, setTaskModalOpen] = useState(false);
+  const [editingTask, setEditingTask] = useState<Task | null>(null);
   const [manageOptionsOpen, setManageOptionsOpen] = useState(false);
   const [manageOptionsTab, setManageOptionsTab] = useState<
     "btypes" | "languages" | "regions" | "roles" | "taskgroups"
@@ -166,8 +190,11 @@ export function TasksView() {
   const [formContactPhone, setFormContactPhone] = useState("");
   const [formContactEmail, setFormContactEmail] = useState("");
   const [formContactDetail, setFormContactDetail] = useState("");
+  const [formCallDuration, setFormCallDuration] = useState("");
+  const [formCallDetail, setFormCallDetail] = useState("");
 
-  const resetCreateForm = () => {
+  const resetTaskForm = () => {
+    setEditingTask(null);
     setSelectedTaskGroupId("");
     setFormTitle("");
     setFormDescription("");
@@ -181,7 +208,32 @@ export function TasksView() {
     setFormContactPhone("");
     setFormContactEmail("");
     setFormContactDetail("");
+    setFormCallDuration("");
+    setFormCallDetail("");
     setError(null);
+  };
+
+  const openEditModal = (task: Task) => {
+    setEditingTask(task);
+    setSelectedTaskGroupId(task.taskGroupId ?? "");
+    setFormTitle(task.title);
+    setFormDescription(task.description ?? "");
+    setFormBusinessName(task.businessName ?? "");
+    setFormBusinessTypeId(task.businessTypeId ?? "");
+    setFormLanguageId(task.languageId ?? "");
+    setFormRegionId(task.regionId ?? "");
+    setFormPriority(task.priority);
+    setFormAssignedToId(task.assignedToId ?? "");
+    setFormDueDate(
+      task.dueDate ? new Date(task.dueDate).toISOString().slice(0, 10) : "",
+    );
+    setFormContactPhone(task.contactPhone ?? "");
+    setFormContactEmail(task.contactEmail ?? "");
+    setFormContactDetail(task.contactDetail ?? "");
+    setFormCallDuration(task.callDuration ?? "");
+    setFormCallDetail(task.callDetail ?? "");
+    setError(null);
+    setTaskModalOpen(true);
   };
 
   const handleApplyTaskGroup = (tgId: string) => {
@@ -197,8 +249,6 @@ export function TasksView() {
     if (tg.assignedToId) setFormAssignedToId(tg.assignedToId);
     if (tg.description) setFormDescription(tg.description);
   };
-
-  const activeEmployees = employees.filter((employee) => employee.isActive);
 
   const filtered = useMemo(() => {
     return tasks.filter((task) => {
@@ -238,7 +288,9 @@ export function TasksView() {
         (task.language && task.language.name.toLowerCase().includes(query)) ||
         (task.region && task.region.name.toLowerCase().includes(query)) ||
         (task.taskGroup && task.taskGroup.name.toLowerCase().includes(query)) ||
-        (task.assignedTo && task.assignedTo.name.toLowerCase().includes(query));
+        (task.assignedTo && task.assignedTo.name.toLowerCase().includes(query)) ||
+        (task.creatorName && task.creatorName.toLowerCase().includes(query)) ||
+        (task.createdBy && task.createdBy.name.toLowerCase().includes(query));
 
       return (
         matchStatus &&
@@ -269,17 +321,23 @@ export function TasksView() {
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h2 className="text-2xl font-bold tracking-tight text-white">
-            {isSuperuser ? "Tasks & Operations" : "My Assigned Tasks"}
+            {canViewAll
+              ? "Tasks & Operations"
+              : canViewCreated
+                ? "My Created Tasks"
+                : "My Assigned Tasks"}
           </h2>
           <p className="mt-1 text-sm text-slate-400">
-            {isSuperuser
+            {canViewAll
               ? "Assign leads and client tasks, track call duration, and monitor outcomes."
-              : "Execute your assigned tasks, record call details, and log outcomes."}
+              : canViewCreated
+                ? "Create and manage your tasks, and assign them to callers."
+                : "Execute your assigned tasks, record call details, and log outcomes."}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {isSuperuser ? (
+          {canManageOptions ? (
             <>
               <button
                 type="button"
@@ -332,19 +390,21 @@ export function TasksView() {
                 <Layers className="h-3.5 w-3.5 text-purple-400" />
                 Task Groups
               </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  resetCreateForm();
-                  setCreateOpen(true);
-                }}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-500 px-3.5 py-2 text-xs font-semibold text-white shadow-lg shadow-indigo-500/20 hover:bg-indigo-400 transition"
-              >
-                <Plus className="h-4 w-4" />
-                Create Task
-              </button>
             </>
+          ) : null}
+
+          {canCreateTask ? (
+            <button
+              type="button"
+              onClick={() => {
+                resetTaskForm();
+                setTaskModalOpen(true);
+              }}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-500 px-3.5 py-2 text-xs font-semibold text-white shadow-lg shadow-indigo-500/20 hover:bg-indigo-400 transition"
+            >
+              <Plus className="h-4 w-4" />
+              Create Task
+            </button>
           ) : null}
         </div>
       </div>
@@ -474,6 +534,7 @@ export function TasksView() {
               <tr>
                 <th className="px-4 py-3.5">Task & Business</th>
                 <th className="px-4 py-3.5">Contact Details</th>
+                <th className="px-4 py-3.5">Creator</th>
                 <th className="px-4 py-3.5">Assignee</th>
                 <th className="px-4 py-3.5">Created Date</th>
                 <th className="px-4 py-3.5">Priority & Due</th>
@@ -487,7 +548,7 @@ export function TasksView() {
                 <tr>
                   <td
                     className="px-4 py-8 text-center text-slate-400"
-                    colSpan={8}
+                    colSpan={9}
                   >
                     Loading tasks…
                   </td>
@@ -495,7 +556,21 @@ export function TasksView() {
               ) : null}
 
               {filtered.map((task) => {
-                const canLogCall = isSuperuser || task.assignedToId === user.id;
+                const isCreator = task.createdById === user.id;
+                const isAssignee = task.assignedToId === user.id;
+                const canEditThisTask = canEditAny || (canEditOwn && isCreator);
+                const canDeleteThisTask =
+                  canDeleteAny || (canDeleteOwn && isCreator);
+                const canAssignThisTask =
+                  canAssign && (canEditAny || isCreator);
+                const canLogCall =
+                  (canEditCallDetails || canEditResult) &&
+                  (canEditAny || isAssignee || (canEditOwn && isCreator));
+                const canChangeStatus =
+                  canEditStatus &&
+                  (canEditAny || isAssignee || (canEditOwn && isCreator));
+                const displayCreator =
+                  task.creatorName || task.createdBy?.name || "—";
 
                 return (
                   <tr
@@ -581,6 +656,14 @@ export function TasksView() {
                       ) : null}
                     </td>
 
+                    {/* Creator */}
+                    <td className="px-4 py-3.5 align-top">
+                      <div className="flex items-center gap-1.5 text-xs text-slate-200">
+                        <UserIcon className="h-3.5 w-3.5 shrink-0 text-indigo-400" />
+                        <span className="font-medium">{displayCreator}</span>
+                      </div>
+                    </td>
+
                     {/* Assignee */}
                     <td className="px-4 py-3.5 align-top">
                       {task.assignedTo ? (
@@ -597,7 +680,7 @@ export function TasksView() {
                       ) : (
                         <Badge value="UNASSIGNED" />
                       )}
-                      {isSuperuser ? (
+                      {canAssignThisTask ? (
                         <button
                           type="button"
                           onClick={() => {
@@ -669,50 +752,67 @@ export function TasksView() {
 
                     {/* Status */}
                     <td className="px-4 py-3.5 align-top">
-                      <select
-                        value={task.status}
-                        onChange={(e) =>
-                          updateStatus.mutate({
-                            id: task.id,
-                            status: e.target.value as TaskStatus,
-                          })
-                        }
-                        className="rounded-lg border border-slate-700 bg-slate-800/90 px-2 py-1 text-xs text-white outline-none focus:border-indigo-400"
-                      >
-                        {allStatuses.map((st) => (
-                          <option key={st} value={st}>
-                            {st.replaceAll("_", " ")}
-                          </option>
-                        ))}
-                      </select>
+                      {canChangeStatus ? (
+                        <select
+                          value={task.status}
+                          onChange={(e) =>
+                            updateStatus.mutate({
+                              id: task.id,
+                              status: e.target.value as TaskStatus,
+                            })
+                          }
+                          className="rounded-lg border border-slate-700 bg-slate-800/90 px-2 py-1 text-xs text-white outline-none focus:border-indigo-400"
+                        >
+                          {allStatuses.map((st) => (
+                            <option key={st} value={st}>
+                              {st.replaceAll("_", " ")}
+                            </option>
+                          ))}
+                        </select>
+                      ) : (
+                        <Badge value={task.status} />
+                      )}
                     </td>
 
                     {/* Actions */}
-                    <td className="px-4 py-3.5 align-top text-right space-y-1.5 whitespace-nowrap">
-                      {canLogCall ? (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setError(null);
-                            setLogCallTask(task);
-                          }}
-                          className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-500/20 px-2.5 py-1 text-xs font-medium text-indigo-300 hover:bg-indigo-500/30 transition border border-indigo-500/30"
-                        >
-                          <PhoneCall className="h-3.5 w-3.5" />
-                          Log Call
-                        </button>
-                      ) : null}
+                    <td className="px-4 py-3.5 align-top text-right whitespace-nowrap">
+                      <div className="inline-flex items-center justify-end gap-2">
+                        {canLogCall ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setError(null);
+                              setLogCallTask(task);
+                            }}
+                            className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-500/20 px-2.5 py-1 text-xs font-medium text-indigo-300 hover:bg-indigo-500/30 transition border border-indigo-500/30"
+                          >
+                            <PhoneCall className="h-3.5 w-3.5" />
+                            Log Call
+                          </button>
+                        ) : null}
 
-                      {isSuperuser ? (
-                        <button
-                          type="button"
-                          onClick={() => deleteTask.mutate(task.id)}
-                          className="ml-2 inline-flex items-center gap-1 rounded-lg border border-rose-500/30 px-2 py-1 text-xs text-rose-300 hover:bg-rose-500/10 transition"
-                        >
-                          <Trash2 className="h-3 w-3" />
-                          Delete
-                        </button>
-                      ) : null}
+                        {canEditThisTask ? (
+                          <button
+                            type="button"
+                            onClick={() => openEditModal(task)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-slate-700 px-2 py-1 text-xs text-slate-200 hover:bg-slate-800 transition"
+                          >
+                            <Pencil className="h-3 w-3" />
+                            Edit
+                          </button>
+                        ) : null}
+
+                        {canDeleteThisTask ? (
+                          <button
+                            type="button"
+                            onClick={() => deleteTask.mutate(task.id)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-rose-500/30 px-2 py-1 text-xs text-rose-300 hover:bg-rose-500/10 transition"
+                          >
+                            <Trash2 className="h-3 w-3" />
+                            Delete
+                          </button>
+                        ) : null}
+                      </div>
                     </td>
                   </tr>
                 );
@@ -722,7 +822,7 @@ export function TasksView() {
                 <tr>
                   <td
                     className="px-4 py-12 text-center text-slate-400"
-                    colSpan={8}
+                    colSpan={9}
                   >
                     No tasks match the selected criteria.
                   </td>
@@ -733,13 +833,15 @@ export function TasksView() {
         </div>
       </div>
 
-      {/* 1. Modal: Create Task (Superuser) */}
-      {createOpen ? (
+      {/* 1. Modal: Create / Edit Task */}
+      {taskModalOpen ? (
         <Modal
-          title="Create New Task"
+          title={
+            editingTask ? `Edit Task: ${editingTask.title}` : "Create New Task"
+          }
           onClose={() => {
-            resetCreateForm();
-            setCreateOpen(false);
+            resetTaskForm();
+            setTaskModalOpen(false);
           }}
         >
           <form
@@ -748,31 +850,72 @@ export function TasksView() {
               e.preventDefault();
               setError(null);
 
+              const payload = {
+                title: formTitle.trim(),
+                description: formDescription.trim() || null,
+                businessName: formBusinessName.trim() || null,
+                businessTypeId: formBusinessTypeId || null,
+                languageId: formLanguageId || null,
+                regionId: formRegionId || null,
+                taskGroupId: selectedTaskGroupId || null,
+                contactPhone: formContactPhone.trim() || null,
+                contactEmail: formContactEmail.trim() || null,
+                contactDetail: formContactDetail.trim() || null,
+                ...(canAssign
+                  ? { assignedToId: formAssignedToId || null }
+                  : {}),
+                ...(canEditCallDetails
+                  ? {
+                      callDuration: formCallDuration.trim() || null,
+                      callDetail: formCallDetail.trim() || null,
+                    }
+                  : {}),
+                priority: formPriority,
+                dueDate: formDueDate || null,
+              };
+
               try {
-                await createTask.mutateAsync({
-                  title: formTitle.trim(),
-                  description: formDescription.trim() || null,
-                  businessName: formBusinessName.trim() || null,
-                  businessTypeId: formBusinessTypeId || null,
-                  languageId: formLanguageId || null,
-                  regionId: formRegionId || null,
-                  taskGroupId: selectedTaskGroupId || null,
-                  contactPhone: formContactPhone.trim() || null,
-                  contactEmail: formContactEmail.trim() || null,
-                  contactDetail: formContactDetail.trim() || null,
-                  assignedToId: formAssignedToId || null,
-                  priority: formPriority,
-                  dueDate: formDueDate || null,
-                });
-                resetCreateForm();
-                setCreateOpen(false);
+                if (editingTask) {
+                  await updateTask.mutateAsync({
+                    id: editingTask.id,
+                    ...payload,
+                  });
+                } else {
+                  await createTask.mutateAsync(payload);
+                }
+                resetTaskForm();
+                setTaskModalOpen(false);
               } catch (err) {
                 setError(
-                  err instanceof Error ? err.message : "Unable to create task",
+                  err instanceof Error
+                    ? err.message
+                    : editingTask
+                      ? "Unable to update task"
+                      : "Unable to create task",
                 );
               }
             }}
           >
+            {/* Auto-filled Creator */}
+            <div>
+              <label className="block text-xs font-medium uppercase tracking-wider text-slate-300">
+                Creator (Auto-filled)
+              </label>
+              <input
+                type="text"
+                readOnly
+                disabled
+                value={
+                  editingTask
+                    ? editingTask.creatorName ||
+                      editingTask.createdBy?.name ||
+                      "—"
+                    : user.name || user.email || "Current User"
+                }
+                className={`${inputClass} opacity-70 cursor-not-allowed`}
+              />
+            </div>
+
             {/* Quick Fill from Task Group */}
             {taskGroups.length > 0 ? (
               <div className="rounded-xl border border-purple-500/30 bg-purple-500/10 p-3">
@@ -936,26 +1079,37 @@ export function TasksView() {
 
             {/* Assignment & Priority Grid */}
             <div className="grid gap-3 sm:grid-cols-2">
-              <div>
-                <label className="block text-xs font-medium uppercase tracking-wider text-slate-300">
-                  Assign To (Optional)
-                </label>
-                <select
-                  value={formAssignedToId}
-                  onChange={(e) => setFormAssignedToId(e.target.value)}
-                  className={inputClass}
-                >
-                  <option value="">-- Leave Unassigned --</option>
-                  {activeEmployees.map((emp) => (
-                    <option key={emp.id} value={emp.id}>
-                      {emp.name} ({emp.email})
-                    </option>
-                  ))}
-                </select>
-                <p className="mt-1 text-[11px] text-slate-400">
-                  You can assign or reassign this task anytime.
-                </p>
-              </div>
+              {canAssign ? (
+                <div>
+                  <label className="block text-xs font-medium uppercase tracking-wider text-slate-300">
+                    Assign To Caller (Optional)
+                  </label>
+                  <select
+                    value={formAssignedToId}
+                    onChange={(e) => setFormAssignedToId(e.target.value)}
+                    className={inputClass}
+                  >
+                    <option value="">-- Leave Unassigned --</option>
+                    {editingTask?.assignedTo &&
+                    !assignableCallers.some(
+                      (c) => c.id === editingTask.assignedToId,
+                    ) ? (
+                      <option value={editingTask.assignedTo.id}>
+                        {editingTask.assignedTo.name} (
+                        {editingTask.assignedTo.email}) — Current
+                      </option>
+                    ) : null}
+                    {assignableCallers.map((caller) => (
+                      <option key={caller.id} value={caller.id}>
+                        {caller.name} ({caller.email})
+                      </option>
+                    ))}
+                  </select>
+                  <p className="mt-1 text-[11px] text-slate-400">
+                    Only employees with the Caller role can be assigned tasks.
+                  </p>
+                </div>
+              ) : null}
 
               <div>
                 <label className="block text-xs font-medium uppercase tracking-wider text-slate-300">
@@ -1005,13 +1159,46 @@ export function TasksView() {
               />
             </div>
 
-            {/* Call result notice */}
+            {/* Optional Call Details (Task Creator / Admin) */}
+            {canEditCallDetails ? (
+              <div className="space-y-3 rounded-xl border border-slate-800 bg-slate-900/50 p-3.5">
+                <p className="text-xs font-semibold uppercase tracking-wider text-indigo-300">
+                  Call Details (Optional)
+                </p>
+                <div>
+                  <label className="block text-xs font-medium uppercase tracking-wider text-slate-300">
+                    Call Duration
+                  </label>
+                  <input
+                    value={formCallDuration}
+                    onChange={(e) => setFormCallDuration(e.target.value)}
+                    placeholder="e.g. 15 mins, 00:12:45"
+                    className={inputClass}
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium uppercase tracking-wider text-slate-300">
+                    Call Details & Discussion Notes
+                  </label>
+                  <textarea
+                    value={formCallDetail}
+                    onChange={(e) => setFormCallDetail(e.target.value)}
+                    rows={3}
+                    placeholder="Call summary, notes, or context..."
+                    className={inputClass}
+                  />
+                </div>
+              </div>
+            ) : null}
+
+            {/* Call result & status notice */}
             <div className="rounded-xl border border-slate-700/60 bg-slate-900/60 p-3 text-xs text-slate-400">
               <span className="font-semibold text-slate-300">
-                Call Details & Result:
+                Result & Status:
               </span>{" "}
-              These fields are initialized as null and will be submitted by the
-              employee after conducting the call.
+              Managed exclusively by the assigned Caller (or Admin). Task
+              Creators can edit task & call details, but cannot modify Result or
+              Status.
             </div>
 
             {error ? (
@@ -1022,10 +1209,16 @@ export function TasksView() {
 
             <button
               type="submit"
-              disabled={createTask.isPending}
+              disabled={createTask.isPending || updateTask.isPending}
               className="w-full rounded-xl bg-indigo-500 py-2.5 text-sm font-semibold text-white hover:bg-indigo-400 disabled:opacity-60 transition"
             >
-              {createTask.isPending ? "Creating task…" : "Create Task"}
+              {editingTask
+                ? updateTask.isPending
+                  ? "Saving changes…"
+                  : "Save Task Changes"
+                : createTask.isPending
+                  ? "Creating task…"
+                  : "Create Task"}
             </button>
           </form>
         </Modal>
@@ -1659,9 +1852,9 @@ export function TasksView() {
                         className={inputClass}
                       >
                         <option value="">-- None --</option>
-                        {activeEmployees.map((emp) => (
-                          <option key={emp.id} value={emp.id}>
-                            {emp.name} ({emp.email})
+                        {assignableCallers.map((caller) => (
+                          <option key={caller.id} value={caller.id}>
+                            {caller.name} ({caller.email})
                           </option>
                         ))}
                       </select>
@@ -1777,8 +1970,12 @@ export function TasksView() {
         </Modal>
       ) : null}
 
-      {/* 3. Modal: Log Call & Update Result (Assigned Employee / Superuser) */}
-      {logCallTask ? (
+      {/* 3. Modal: Log Call & Update Result */}
+      {logCallTask &&
+      (canEditCallDetails || canEditResult) &&
+      (canEditAny ||
+        logCallTask.assignedToId === user.id ||
+        (canEditOwn && logCallTask.createdById === user.id)) ? (
         <Modal
           title={`Log Call: ${logCallTask.title}`}
           onClose={() => setLogCallTask(null)}
@@ -1793,11 +1990,22 @@ export function TasksView() {
               try {
                 await updateTask.mutateAsync({
                   id: logCallTask.id,
-                  callDuration: String(form.get("callDuration") ?? ""),
-                  callDetail: String(form.get("callDetail") ?? ""),
-                  result: (form.get("result") as TaskResult) || null,
-                  status:
-                    (form.get("status") as TaskStatus) || logCallTask.status,
+                  ...(canEditCallDetails
+                    ? {
+                        callDuration: String(form.get("callDuration") ?? ""),
+                        callDetail: String(form.get("callDetail") ?? ""),
+                      }
+                    : {}),
+                  ...(canEditResult
+                    ? { result: (form.get("result") as TaskResult) || null }
+                    : {}),
+                  ...(canEditStatus
+                    ? {
+                        status:
+                          (form.get("status") as TaskStatus) ||
+                          logCallTask.status,
+                      }
+                    : {}),
                 });
                 setLogCallTask(null);
               } catch (err) {
@@ -1823,89 +2031,107 @@ export function TasksView() {
             </div>
 
             {/* Call Duration */}
-            <div>
-              <label className="block text-xs font-medium uppercase tracking-wider text-slate-300">
-                Call Duration
-              </label>
-              <input
-                name="callDuration"
-                defaultValue={logCallTask.callDuration ?? ""}
-                placeholder="e.g. 15 mins, 00:12:45"
-                className={inputClass}
-                required
-              />
-            </div>
+            {canEditCallDetails ? (
+              <div>
+                <label className="block text-xs font-medium uppercase tracking-wider text-slate-300">
+                  Call Duration
+                </label>
+                <input
+                  name="callDuration"
+                  defaultValue={logCallTask.callDuration ?? ""}
+                  placeholder="e.g. 15 mins, 00:12:45"
+                  className={inputClass}
+                  required={canEditResult}
+                />
+              </div>
+            ) : null}
 
             {/* Call Details */}
-            <div>
-              <label className="block text-xs font-medium uppercase tracking-wider text-slate-300">
-                Call Details & Discussion Notes
-              </label>
-              <textarea
-                name="callDetail"
-                defaultValue={logCallTask.callDetail ?? ""}
-                rows={4}
-                placeholder="Summarize client feedback, objections, interest level, next steps..."
-                className={inputClass}
-                required
-              />
-            </div>
+            {canEditCallDetails ? (
+              <div>
+                <label className="block text-xs font-medium uppercase tracking-wider text-slate-300">
+                  Call Details & Discussion Notes
+                </label>
+                <textarea
+                  name="callDetail"
+                  defaultValue={logCallTask.callDetail ?? ""}
+                  rows={4}
+                  placeholder="Summarize client feedback, objections, interest level, next steps..."
+                  className={inputClass}
+                  required={canEditResult}
+                />
+              </div>
+            ) : null}
 
             {/* Result (PASS / FAIL) */}
-            <div>
-              <label className="block text-xs font-medium uppercase tracking-wider text-slate-300 mb-1.5">
-                Call Outcome (Result) *
-              </label>
-              <div className="grid grid-cols-2 gap-3">
-                <label className="flex items-center gap-2.5 rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-3 text-sm font-medium text-emerald-300 cursor-pointer hover:bg-emerald-500/20 transition">
-                  <input
-                    type="radio"
-                    name="result"
-                    value="PASS"
-                    defaultChecked={logCallTask.result === "PASS"}
-                    required
-                    className="accent-emerald-500"
-                  />
-                  <CheckCircle2 className="h-4 w-4 text-emerald-400" />
-                  <span>PASS</span>
+            {canEditResult ? (
+              <div>
+                <label className="block text-xs font-medium uppercase tracking-wider text-slate-300 mb-1.5">
+                  Call Outcome (Result) *
                 </label>
+                <div className="grid grid-cols-2 gap-3">
+                  <label className="flex items-center gap-2.5 rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-3 text-sm font-medium text-emerald-300 cursor-pointer hover:bg-emerald-500/20 transition">
+                    <input
+                      type="radio"
+                      name="result"
+                      value="PASS"
+                      defaultChecked={logCallTask.result === "PASS"}
+                      required
+                      className="accent-emerald-500"
+                    />
+                    <CheckCircle2 className="h-4 w-4 text-emerald-400" />
+                    <span>PASS</span>
+                  </label>
 
-                <label className="flex items-center gap-2.5 rounded-xl border border-rose-500/40 bg-rose-500/10 p-3 text-sm font-medium text-rose-300 cursor-pointer hover:bg-rose-500/20 transition">
-                  <input
-                    type="radio"
-                    name="result"
-                    value="FAIL"
-                    defaultChecked={logCallTask.result === "FAIL"}
-                    required
-                    className="accent-rose-500"
-                  />
-                  <XCircle className="h-4 w-4 text-rose-400" />
-                  <span>FAIL</span>
-                </label>
+                  <label className="flex items-center gap-2.5 rounded-xl border border-rose-500/40 bg-rose-500/10 p-3 text-sm font-medium text-rose-300 cursor-pointer hover:bg-rose-500/20 transition">
+                    <input
+                      type="radio"
+                      name="result"
+                      value="FAIL"
+                      defaultChecked={logCallTask.result === "FAIL"}
+                      required
+                      className="accent-rose-500"
+                    />
+                    <XCircle className="h-4 w-4 text-rose-400" />
+                    <span>FAIL</span>
+                  </label>
+                </div>
               </div>
-            </div>
+            ) : (
+              <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-3 text-xs text-slate-400 flex items-center justify-between">
+                <span>Current Result (Caller/Admin only)</span>
+                <Badge value={logCallTask.result ?? "PENDING"} />
+              </div>
+            )}
 
             {/* Task Status */}
-            <div>
-              <label className="block text-xs font-medium uppercase tracking-wider text-slate-300">
-                Update Task Status
-              </label>
-              <select
-                name="status"
-                defaultValue={
-                  logCallTask.status === "TODO"
-                    ? "IN_PROGRESS"
-                    : logCallTask.status
-                }
-                className={inputClass}
-              >
-                {allStatuses.map((st) => (
-                  <option key={st} value={st}>
-                    {st.replaceAll("_", " ")}
-                  </option>
-                ))}
-              </select>
-            </div>
+            {canEditStatus ? (
+              <div>
+                <label className="block text-xs font-medium uppercase tracking-wider text-slate-300">
+                  Update Task Status
+                </label>
+                <select
+                  name="status"
+                  defaultValue={
+                    logCallTask.status === "TODO"
+                      ? "IN_PROGRESS"
+                      : logCallTask.status
+                  }
+                  className={inputClass}
+                >
+                  {allStatuses.map((st) => (
+                    <option key={st} value={st}>
+                      {st.replaceAll("_", " ")}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            ) : (
+              <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-3 text-xs text-slate-400 flex items-center justify-between">
+                <span>Current Status (Caller/Admin only)</span>
+                <Badge value={logCallTask.status} />
+              </div>
+            )}
 
             {error ? (
               <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-300">
@@ -1926,8 +2152,10 @@ export function TasksView() {
         </Modal>
       ) : null}
 
-      {/* 4. Modal: Assign / Reassign (Superuser) */}
-      {reassignTask && isSuperuser ? (
+      {/* 4. Modal: Assign / Reassign Caller */}
+      {reassignTask &&
+      canAssign &&
+      (canEditAny || reassignTask.createdById === user.id) ? (
         <Modal
           title={`Assign Task: ${reassignTask.title}`}
           onClose={() => setReassignTask(null)}
@@ -1956,7 +2184,7 @@ export function TasksView() {
           >
             <div>
               <label className="block text-xs font-medium uppercase tracking-wider text-slate-300">
-                Select Assignee
+                Select Caller
               </label>
               <select
                 name="assignedToId"
@@ -1964,16 +2192,17 @@ export function TasksView() {
                 className={inputClass}
               >
                 <option value="">-- Unassigned --</option>
-                {activeEmployees.map((emp) => (
-                  <option key={emp.id} value={emp.id}>
-                    {emp.name} ({emp.email})
+                {assignableCallers.map((caller) => (
+                  <option key={caller.id} value={caller.id}>
+                    {caller.name} ({caller.email})
                   </option>
                 ))}
               </select>
               <p className="mt-1 text-xs text-slate-400">
                 {reassignTask.assignedTo
                   ? `Currently assigned to ${reassignTask.assignedTo.name}.`
-                  : "Currently unassigned."}
+                  : "Currently unassigned."}{" "}
+                Only active Callers appear here.
               </p>
             </div>
 

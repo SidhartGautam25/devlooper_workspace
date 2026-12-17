@@ -8,6 +8,7 @@ export type AdminUser = {
   name?: string | null;
   email?: string | null;
   role: Role;
+  roleKey?: string | null;
   employeeId?: string | null;
 };
 

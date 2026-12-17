@@ -1,5 +1,6 @@
-import { Role } from "@prisma/client";
 import { BadRequestError, ForbiddenError, NotFoundError } from "@/lib/errors";
+import { assertPermission } from "@/lib/rbac/permissions";
+import { PERMISSIONS } from "@/lib/rbac/roles.config";
 import { BusinessTypeRepository } from "@/lib/repositories/BusinessTypeRepository";
 import type { CurrentUser } from "@/lib/types";
 
@@ -12,9 +13,11 @@ export const BusinessTypeService = {
   },
 
   async createBusinessType(currentUser: CurrentUser, rawName: string) {
-    if (currentUser.role !== Role.SUPERUSER) {
-      throw new ForbiddenError("Only superusers can create business types");
-    }
+    assertPermission(
+      currentUser,
+      PERMISSIONS.TASK_OPTIONS_MANAGE,
+      "Only administrators can create business types",
+    );
 
     const name = rawName?.trim();
     if (!name) {
@@ -36,9 +39,11 @@ export const BusinessTypeService = {
   },
 
   async deleteBusinessType(currentUser: CurrentUser, id: string) {
-    if (currentUser.role !== Role.SUPERUSER) {
-      throw new ForbiddenError("Only superusers can delete business types");
-    }
+    assertPermission(
+      currentUser,
+      PERMISSIONS.TASK_OPTIONS_MANAGE,
+      "Only administrators can delete business types",
+    );
 
     const existing = await BusinessTypeRepository.findById(id);
     if (!existing) {

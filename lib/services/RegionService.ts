@@ -1,5 +1,6 @@
-import { Role } from "@prisma/client";
 import { BadRequestError, ForbiddenError, NotFoundError } from "@/lib/errors";
+import { assertPermission } from "@/lib/rbac/permissions";
+import { PERMISSIONS } from "@/lib/rbac/roles.config";
 import { RegionRepository } from "@/lib/repositories/RegionRepository";
 import type { CurrentUser } from "@/lib/types";
 
@@ -12,9 +13,11 @@ export const RegionService = {
   },
 
   async createRegion(currentUser: CurrentUser, rawName: string) {
-    if (currentUser.role !== Role.SUPERUSER) {
-      throw new ForbiddenError("Only superusers can create regions");
-    }
+    assertPermission(
+      currentUser,
+      PERMISSIONS.TASK_OPTIONS_MANAGE,
+      "Only administrators can create regions",
+    );
 
     const name = rawName?.trim();
     if (!name) {
@@ -34,9 +37,11 @@ export const RegionService = {
   },
 
   async deleteRegion(currentUser: CurrentUser, id: string) {
-    if (currentUser.role !== Role.SUPERUSER) {
-      throw new ForbiddenError("Only superusers can delete regions");
-    }
+    assertPermission(
+      currentUser,
+      PERMISSIONS.TASK_OPTIONS_MANAGE,
+      "Only administrators can delete regions",
+    );
 
     const existing = await RegionRepository.findById(id);
     if (!existing) {
