@@ -7,11 +7,14 @@ import {
   Calendar,
   CheckCircle2,
   Clock,
+  ExternalLink,
   Globe,
   Layers,
+  ListChecks,
   Lock,
   Mail,
   MapPin,
+  Mic,
   Pencil,
   Phone,
   PhoneCall,
@@ -20,6 +23,7 @@ import {
   ShieldCheck,
   Tag,
   Trash2,
+  Upload,
   User as UserIcon,
   XCircle,
 } from "lucide-react";
@@ -27,8 +31,15 @@ import { useAdminUser } from "@/components/admin/admin-user-context";
 import { Badge } from "@/components/admin/badge";
 import { BaseInstructionsModal } from "@/components/admin/base-instructions-modal";
 import { Modal } from "@/components/admin/modal";
+import { TaskDetailModal } from "@/components/admin/task-detail-modal";
 import { hasPermission } from "@/lib/rbac/permissions";
 import { PERMISSIONS } from "@/lib/rbac/roles.config";
+import {
+  normalizeTaskNotes,
+  sanitizeNoteUrl,
+  type TaskNoteLink,
+  type TaskNotes,
+} from "@/lib/tasks/notes";
 import {
   useBaseInstructions,
   useInstructionTags,
@@ -61,6 +72,7 @@ import {
   useTasks,
   useUpdateTask,
   useUpdateTaskStatus,
+  useUploadTaskAudio,
 } from "@/lib/hooks/use-tasks";
 import type {
   Task,
@@ -70,7 +82,7 @@ import type {
 } from "@/lib/api/client";
 
 const inputClass =
-  "mt-1 w-full rounded-xl border border-slate-700/80 bg-slate-800/90 px-3 py-2 text-sm text-white placeholder-slate-500 shadow-inner outline-none transition focus:border-indigo-400 focus:ring-1 focus:ring-indigo-400";
+  "mt-1.5 w-full rounded-xl border border-slate-700/80 bg-slate-800/90 px-3.5 py-2.5 text-sm text-white placeholder-slate-500 shadow-inner outline-none transition focus:border-indigo-400 focus:ring-1 focus:ring-indigo-400";
 
 const statuses: Array<TaskStatus | "ALL"> = [
   "ALL",
@@ -109,9 +121,9 @@ export function TasksView() {
   const canDeleteAny = hasPermission(user, PERMISSIONS.TASKS_DELETE_ANY);
   const canDeleteOwn = hasPermission(user, PERMISSIONS.TASKS_DELETE_OWN);
   const canAssign = hasPermission(user, PERMISSIONS.TASKS_ASSIGN);
-  const canEditCallDetails = hasPermission(
+  const canEditCallAudio = hasPermission(
     user,
-    PERMISSIONS.TASKS_EDIT_CALL_DETAILS,
+    PERMISSIONS.TASKS_EDIT_CALL_AUDIO,
   );
   const canEditResult = hasPermission(user, PERMISSIONS.TASKS_EDIT_RESULT);
   const canEditStatus = hasPermission(user, PERMISSIONS.TASKS_EDIT_STATUS);
@@ -144,6 +156,7 @@ export function TasksView() {
   const updateTask = useUpdateTask();
   const updateStatus = useUpdateTaskStatus();
   const deleteTask = useDeleteTask();
+  const uploadTaskAudio = useUploadTaskAudio();
 
   const createBusinessType = useCreateBusinessType();
   const deleteBusinessType = useDeleteBusinessType();
@@ -179,13 +192,14 @@ export function TasksView() {
   const [editingTask, setEditingTask] = useState<Task | null>(null);
   const [baseInstructionsOpen, setBaseInstructionsOpen] = useState(false);
   const [instructionsTask, setInstructionsTask] = useState<Task | null>(null);
+  const [selectedTask, setSelectedTask] = useState<Task | null>(null);
   const [manageOptionsOpen, setManageOptionsOpen] = useState(false);
   const [manageOptionsTab, setManageOptionsTab] = useState<
     "btypes" | "languages" | "regions" | "roles" | "taskgroups"
   >("btypes");
   const [logCallTask, setLogCallTask] = useState<Task | null>(null);
+  const [logCallAudioUrl, setLogCallAudioUrl] = useState<string | null>(null);
   const [reassignTask, setReassignTask] = useState<Task | null>(null);
-  const [detailTask, setDetailTask] = useState<Task | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [newBTypeName, setNewBTypeName] = useState("");
   const [newLangName, setNewLangName] = useState("");
@@ -218,8 +232,11 @@ export function TasksView() {
   const [formContactPhone, setFormContactPhone] = useState("");
   const [formContactEmail, setFormContactEmail] = useState("");
   const [formContactDetail, setFormContactDetail] = useState("");
-  const [formCallDuration, setFormCallDuration] = useState("");
-  const [formCallDetail, setFormCallDetail] = useState("");
+  const [formNotePoints, setFormNotePoints] = useState<string[]>([]);
+  const [formNoteLinks, setFormNoteLinks] = useState<TaskNoteLink[]>([]);
+  const [newPointText, setNewPointText] = useState("");
+  const [newLinkLabel, setNewLinkLabel] = useState("");
+  const [newLinkUrl, setNewLinkUrl] = useState("");
 
   const resetTaskForm = () => {
     setEditingTask(null);
@@ -238,12 +255,16 @@ export function TasksView() {
     setFormContactPhone("");
     setFormContactEmail("");
     setFormContactDetail("");
-    setFormCallDuration("");
-    setFormCallDetail("");
+    setFormNotePoints([]);
+    setFormNoteLinks([]);
+    setNewPointText("");
+    setNewLinkLabel("");
+    setNewLinkUrl("");
     setError(null);
   };
 
   const openEditModal = (task: Task) => {
+    const parsedNotes = normalizeTaskNotes(task.notes);
     setEditingTask(task);
     setSelectedTaskGroupId(task.taskGroupId ?? "");
     setFormBaseInstructionId(task.baseInstructionId ?? "");
@@ -262,10 +283,41 @@ export function TasksView() {
     setFormContactPhone(task.contactPhone ?? "");
     setFormContactEmail(task.contactEmail ?? "");
     setFormContactDetail(task.contactDetail ?? "");
-    setFormCallDuration(task.callDuration ?? "");
-    setFormCallDetail(task.callDetail ?? "");
+    setFormNotePoints(parsedNotes?.points ?? []);
+    setFormNoteLinks(parsedNotes?.links ?? []);
+    setNewPointText("");
+    setNewLinkLabel("");
+    setNewLinkUrl("");
     setError(null);
     setTaskModalOpen(true);
+  };
+
+  const openLogCallModal = (task: Task) => {
+    setError(null);
+    setLogCallAudioUrl(task.callAudioUrl ?? null);
+    setLogCallTask(task);
+  };
+
+  const handleAddNotePoint = () => {
+    const trimmed = newPointText.trim();
+    if (!trimmed) return;
+    setFormNotePoints((prev) => [...prev, trimmed]);
+    setNewPointText("");
+  };
+
+  const handleAddNoteLink = () => {
+    const safeUrl = sanitizeNoteUrl(newLinkUrl);
+    if (!safeUrl) {
+      setError("Please enter a valid http/https link URL");
+      return;
+    }
+    setError(null);
+    setFormNoteLinks((prev) => [
+      ...prev,
+      { label: newLinkLabel.trim() || safeUrl, url: safeUrl },
+    ]);
+    setNewLinkLabel("");
+    setNewLinkUrl("");
   };
 
   const handleApplyTaskGroup = (tgId: string) => {
@@ -312,10 +364,20 @@ export function TasksView() {
       }
 
       const query = search.trim().toLowerCase();
+      const parsedTaskNotes = normalizeTaskNotes(task.notes);
       const matchSearch =
         !query ||
         task.title.toLowerCase().includes(query) ||
         (task.description && task.description.toLowerCase().includes(query)) ||
+        (parsedTaskNotes &&
+          (parsedTaskNotes.points.some((p) =>
+            p.toLowerCase().includes(query),
+          ) ||
+            parsedTaskNotes.links.some(
+              (l) =>
+                l.label.toLowerCase().includes(query) ||
+                l.url.toLowerCase().includes(query),
+            ))) ||
         (task.baseInstruction &&
           (task.baseInstruction.name.toLowerCase().includes(query) ||
             task.baseInstruction.content.toLowerCase().includes(query) ||
@@ -389,14 +451,14 @@ export function TasksView() {
       {/* Top Header & Quick Actions */}
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h2 className="text-2xl font-bold tracking-tight text-white">
+          <h2 className="text-3xl font-bold tracking-tight text-white">
             {canViewAll
               ? "Tasks & Operations"
               : canViewCreated
                 ? "My Created Tasks"
                 : "My Assigned Tasks"}
           </h2>
-          <p className="mt-1 text-sm text-slate-400">
+          <p className="mt-1.5 text-base text-slate-400">
             {canViewAll
               ? "Assign leads and client tasks, track call duration, and monitor outcomes."
               : canViewCreated
@@ -405,7 +467,7 @@ export function TasksView() {
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2.5">
           {canManageOptions ? (
             <>
               <button
@@ -415,9 +477,9 @@ export function TasksView() {
                   setManageOptionsTab("btypes");
                   setManageOptionsOpen(true);
                 }}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800/80 px-3 py-2 text-xs font-medium text-slate-200 hover:bg-slate-700/80 transition"
+                className="inline-flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-800/80 px-3.5 py-2.5 text-sm font-medium text-slate-200 hover:bg-slate-700/80 transition"
               >
-                <Tag className="h-3.5 w-3.5 text-indigo-400" />
+                <Tag className="h-4 w-4 text-indigo-400" />
                 Business Types
               </button>
 
@@ -428,9 +490,9 @@ export function TasksView() {
                   setManageOptionsTab("languages");
                   setManageOptionsOpen(true);
                 }}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800/80 px-3 py-2 text-xs font-medium text-slate-200 hover:bg-slate-700/80 transition"
+                className="inline-flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-800/80 px-3.5 py-2.5 text-sm font-medium text-slate-200 hover:bg-slate-700/80 transition"
               >
-                <Globe className="h-3.5 w-3.5 text-sky-400" />
+                <Globe className="h-4 w-4 text-sky-400" />
                 Languages
               </button>
 
@@ -441,9 +503,9 @@ export function TasksView() {
                   setManageOptionsTab("regions");
                   setManageOptionsOpen(true);
                 }}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800/80 px-3 py-2 text-xs font-medium text-slate-200 hover:bg-slate-700/80 transition"
+                className="inline-flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-800/80 px-3.5 py-2.5 text-sm font-medium text-slate-200 hover:bg-slate-700/80 transition"
               >
-                <MapPin className="h-3.5 w-3.5 text-amber-400" />
+                <MapPin className="h-4 w-4 text-amber-400" />
                 Regions
               </button>
 
@@ -454,9 +516,9 @@ export function TasksView() {
                   setManageOptionsTab("taskgroups");
                   setManageOptionsOpen(true);
                 }}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-purple-500/30 bg-purple-500/10 px-3 py-2 text-xs font-medium text-purple-300 hover:bg-purple-500/20 transition"
+                className="inline-flex items-center gap-2 rounded-xl border border-purple-500/30 bg-purple-500/10 px-3.5 py-2.5 text-sm font-medium text-purple-300 hover:bg-purple-500/20 transition"
               >
-                <Layers className="h-3.5 w-3.5 text-purple-400" />
+                <Layers className="h-4 w-4 text-purple-400" />
                 Task Groups
               </button>
             </>
@@ -469,9 +531,9 @@ export function TasksView() {
                 setError(null);
                 setBaseInstructionsOpen(true);
               }}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-cyan-500/30 bg-cyan-500/10 px-3 py-2 text-xs font-medium text-cyan-300 hover:bg-cyan-500/20 transition"
+              className="inline-flex items-center gap-2 rounded-xl border border-cyan-500/30 bg-cyan-500/10 px-3.5 py-2.5 text-sm font-medium text-cyan-300 hover:bg-cyan-500/20 transition"
             >
-              <BookOpen className="h-3.5 w-3.5 text-cyan-400" />
+              <BookOpen className="h-4 w-4 text-cyan-400" />
               Base Instructions
             </button>
           ) : null}
@@ -483,7 +545,7 @@ export function TasksView() {
                 resetTaskForm();
                 setTaskModalOpen(true);
               }}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-500 px-3.5 py-2 text-xs font-semibold text-white shadow-lg shadow-indigo-500/20 hover:bg-indigo-400 transition"
+              className="inline-flex items-center gap-2 rounded-xl bg-indigo-500 px-4 py-2.5 text-sm font-semibold text-white shadow-lg shadow-indigo-500/20 hover:bg-indigo-400 transition"
             >
               <Plus className="h-4 w-4" />
               Create Task
@@ -493,18 +555,18 @@ export function TasksView() {
       </div>
 
       {/* Filter Bar */}
-      <div className="grid gap-2.5 rounded-2xl border border-slate-800/80 bg-[#131B2E]/80 p-3.5 backdrop-blur-xl sm:grid-cols-2 md:grid-cols-4 lg:grid-cols-9">
+      <div className="grid gap-3 rounded-2xl border border-slate-800/80 bg-[#131B2E]/80 p-4 backdrop-blur-xl sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-5">
         {/* Search */}
-        <div className="relative sm:col-span-2 md:col-span-2 lg:col-span-1">
-          <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3 text-slate-500">
+        <div className="relative sm:col-span-2 lg:col-span-2 xl:col-span-2">
+          <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 text-slate-500">
             <Search className="h-4 w-4" />
           </div>
           <input
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search..."
-            className="w-full rounded-xl border border-slate-700 bg-slate-800/90 py-2 pl-9 pr-3 text-xs text-white placeholder-slate-500 outline-none transition focus:border-indigo-400"
+            placeholder="Search title, business, instructions, creator, caller..."
+            className="w-full rounded-xl border border-slate-700 bg-slate-800/90 py-2.5 pl-10 pr-3.5 text-sm text-white placeholder-slate-500 outline-none transition focus:border-indigo-400"
           />
         </div>
 
@@ -514,7 +576,7 @@ export function TasksView() {
           onChange={(e) =>
             setStatusFilter(e.target.value as typeof statusFilter)
           }
-          className="rounded-xl border border-slate-700 bg-slate-800/90 px-2.5 py-2 text-xs text-white outline-none focus:border-indigo-400"
+          className="rounded-xl border border-slate-700 bg-slate-800/90 px-3 py-2.5 text-sm text-white outline-none focus:border-indigo-400"
         >
           {statuses.map((status) => (
             <option key={status} value={status}>
@@ -529,7 +591,7 @@ export function TasksView() {
           onChange={(e) =>
             setPriorityFilter(e.target.value as typeof priorityFilter)
           }
-          className="rounded-xl border border-slate-700 bg-slate-800/90 px-2.5 py-2 text-xs text-white outline-none focus:border-indigo-400"
+          className="rounded-xl border border-slate-700 bg-slate-800/90 px-3 py-2.5 text-sm text-white outline-none focus:border-indigo-400"
         >
           {priorities.map((priority) => (
             <option key={priority} value={priority}>
@@ -542,7 +604,7 @@ export function TasksView() {
         <select
           value={bTypeFilter}
           onChange={(e) => setBTypeFilter(e.target.value)}
-          className="rounded-xl border border-slate-700 bg-slate-800/90 px-2.5 py-2 text-xs text-white outline-none focus:border-indigo-400"
+          className="rounded-xl border border-slate-700 bg-slate-800/90 px-3 py-2.5 text-sm text-white outline-none focus:border-indigo-400"
         >
           <option value="ALL">All Business Types</option>
           {businessTypes.map((bt) => (
@@ -556,7 +618,7 @@ export function TasksView() {
         <select
           value={languageFilter}
           onChange={(e) => setLanguageFilter(e.target.value)}
-          className="rounded-xl border border-slate-700 bg-slate-800/90 px-2.5 py-2 text-xs text-white outline-none focus:border-indigo-400"
+          className="rounded-xl border border-slate-700 bg-slate-800/90 px-3 py-2.5 text-sm text-white outline-none focus:border-indigo-400"
         >
           <option value="ALL">All Languages</option>
           {languages.map((l) => (
@@ -570,7 +632,7 @@ export function TasksView() {
         <select
           value={regionFilter}
           onChange={(e) => setRegionFilter(e.target.value)}
-          className="rounded-xl border border-slate-700 bg-slate-800/90 px-2.5 py-2 text-xs text-white outline-none focus:border-indigo-400"
+          className="rounded-xl border border-slate-700 bg-slate-800/90 px-3 py-2.5 text-sm text-white outline-none focus:border-indigo-400"
         >
           <option value="ALL">All Regions</option>
           {regions.map((r) => (
@@ -584,7 +646,7 @@ export function TasksView() {
         <select
           value={taskGroupFilter}
           onChange={(e) => setTaskGroupFilter(e.target.value)}
-          className="rounded-xl border border-slate-700 bg-slate-800/90 px-2.5 py-2 text-xs text-white outline-none focus:border-indigo-400"
+          className="rounded-xl border border-slate-700 bg-slate-800/90 px-3 py-2.5 text-sm text-white outline-none focus:border-indigo-400"
         >
           <option value="ALL">All Task Groups</option>
           {taskGroups.map((tg) => (
@@ -600,7 +662,7 @@ export function TasksView() {
           onChange={(e) =>
             setResultFilter(e.target.value as typeof resultFilter)
           }
-          className="rounded-xl border border-slate-700 bg-slate-800/90 px-2.5 py-2 text-xs text-white outline-none focus:border-indigo-400"
+          className="rounded-xl border border-slate-700 bg-slate-800/90 px-3 py-2.5 text-sm text-white outline-none focus:border-indigo-400"
         >
           <option value="ALL">All Results</option>
           <option value="PENDING">Result: Pending</option>
@@ -612,7 +674,7 @@ export function TasksView() {
         <select
           value={instructionTagFilter}
           onChange={(e) => setInstructionTagFilter(e.target.value)}
-          className="rounded-xl border border-slate-700 bg-slate-800/90 px-2.5 py-2 text-xs text-white outline-none focus:border-cyan-400"
+          className="rounded-xl border border-slate-700 bg-slate-800/90 px-3 py-2.5 text-sm text-white outline-none focus:border-cyan-400"
         >
           <option value="ALL">All Instruction Tags</option>
           {instructionTags.map((tag) => (
@@ -626,25 +688,25 @@ export function TasksView() {
       {/* Main Table */}
       <div className="overflow-hidden rounded-2xl border border-slate-800 bg-[#131B2E]/90 shadow-xl backdrop-blur-xl">
         <div className="overflow-x-auto">
-          <table className="min-w-full text-left text-sm">
+          <table className="min-w-[1520px] w-full text-left text-sm">
             <thead className="border-b border-slate-800 bg-slate-900/60 text-xs font-semibold uppercase tracking-wider text-slate-400">
               <tr>
-                <th className="px-4 py-3.5">Task & Business</th>
-                <th className="px-4 py-3.5">Contact Details</th>
-                <th className="px-4 py-3.5">Creator</th>
-                <th className="px-4 py-3.5">Assignee</th>
-                <th className="px-4 py-3.5">Created Date</th>
-                <th className="px-4 py-3.5">Priority & Due</th>
-                <th className="px-4 py-3.5">Call & Result</th>
-                <th className="px-4 py-3.5">Status</th>
-                <th className="px-4 py-3.5 text-right">Actions</th>
+                <th className="min-w-[320px] px-5 py-4">Task & Business</th>
+                <th className="min-w-[220px] px-5 py-4">Contact Details</th>
+                <th className="min-w-[150px] px-5 py-4">Creator</th>
+                <th className="min-w-[210px] px-5 py-4">Assignee</th>
+                <th className="min-w-[140px] px-5 py-4">Created Date</th>
+                <th className="min-w-[150px] px-5 py-4">Priority & Due</th>
+                <th className="min-w-[230px] px-5 py-4">Call Audio & Result</th>
+                <th className="min-w-[160px] px-5 py-4">Status</th>
+                <th className="min-w-[230px] px-5 py-4 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-800/70">
               {isLoading ? (
                 <tr>
                   <td
-                    className="px-4 py-8 text-center text-slate-400"
+                    className="px-5 py-10 text-center text-base text-slate-400"
                     colSpan={9}
                   >
                     Loading tasks…
@@ -661,115 +723,135 @@ export function TasksView() {
                 const canAssignThisTask =
                   canAssign && (canEditAny || isCreator);
                 const canLogCall =
-                  (canEditCallDetails || canEditResult) &&
-                  (canEditAny || isAssignee || (canEditOwn && isCreator));
+                  (canEditCallAudio || canEditResult) &&
+                  (canEditAny || isAssignee);
                 const canChangeStatus =
-                  canEditStatus &&
-                  (canEditAny || isAssignee || (canEditOwn && isCreator));
+                  canEditStatus && (canEditAny || isAssignee);
                 const displayCreator =
                   task.creatorName || task.createdBy?.name || "—";
+                const taskNotes = normalizeTaskNotes(task.notes);
 
                 return (
                   <tr
                     key={task.id}
-                    className="hover:bg-slate-800/30 transition"
+                    onClick={() => setSelectedTask(task)}
+                    className="cursor-pointer hover:bg-slate-800/40 transition"
                   >
                     {/* Task & Business */}
-                    <td className="px-4 py-3.5 align-top">
-                      <p className="font-semibold text-white">{task.title}</p>
+                    <td className="px-5 py-4 align-top">
+                      <p className="text-base font-semibold text-white hover:text-indigo-300 transition">
+                        {task.title}
+                      </p>
                       {task.businessName ||
                       task.businessType ||
                       task.language ||
                       task.region ||
                       task.taskGroup ? (
-                        <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-indigo-300">
+                        <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-indigo-300">
                           {task.taskGroup ? (
-                            <span className="inline-flex items-center gap-1 rounded-md bg-purple-500/10 px-1.5 py-0.5 text-[10px] font-medium text-purple-300 border border-purple-500/20">
-                              <Layers className="h-3 w-3" />
+                            <span className="inline-flex items-center gap-1 rounded-md bg-purple-500/10 px-2 py-0.5 text-xs font-medium text-purple-300 border border-purple-500/20">
+                              <Layers className="h-3.5 w-3.5" />
                               {task.taskGroup.name}
                             </span>
                           ) : null}
                           {task.businessName ? (
-                            <span className="flex items-center gap-1 text-slate-200">
+                            <span className="flex items-center gap-1.5 text-sm text-slate-200">
                               <Building2 className="h-3.5 w-3.5 text-indigo-400" />
                               {task.businessName}
                             </span>
                           ) : null}
                           {task.businessType ? (
-                            <span className="rounded-md bg-indigo-500/10 px-1.5 py-0.5 text-[10px] font-medium text-indigo-300 border border-indigo-500/20">
+                            <span className="rounded-md bg-indigo-500/10 px-2 py-0.5 text-xs font-medium text-indigo-300 border border-indigo-500/20">
                               {task.businessType.name}
                             </span>
                           ) : null}
                           {task.language ? (
-                            <span className="inline-flex items-center gap-1 rounded-md bg-sky-500/10 px-1.5 py-0.5 text-[10px] font-medium text-sky-300 border border-sky-500/20">
-                              <Globe className="h-3 w-3" />
+                            <span className="inline-flex items-center gap-1 rounded-md bg-sky-500/10 px-2 py-0.5 text-xs font-medium text-sky-300 border border-sky-500/20">
+                              <Globe className="h-3.5 w-3.5" />
                               {task.language.name}
                             </span>
                           ) : null}
                           {task.region ? (
-                            <span className="inline-flex items-center gap-1 rounded-md bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-medium text-amber-300 border border-amber-500/20">
-                              <MapPin className="h-3 w-3" />
+                            <span className="inline-flex items-center gap-1 rounded-md bg-amber-500/10 px-2 py-0.5 text-xs font-medium text-amber-300 border border-amber-500/20">
+                              <MapPin className="h-3.5 w-3.5" />
                               {task.region.name}
                             </span>
                           ) : null}
                         </div>
                       ) : null}
                       {task.baseInstruction ? (
-                        <div className="mt-1.5 flex flex-wrap items-center gap-1">
-                          <span className="inline-flex items-center gap-1 rounded-md border border-cyan-500/30 bg-cyan-500/10 px-1.5 py-0.5 text-[10px] font-medium text-cyan-300">
-                            <BookOpen className="h-3 w-3" />
+                        <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                          <span className="inline-flex items-center gap-1 rounded-md border border-cyan-500/30 bg-cyan-500/10 px-2 py-0.5 text-xs font-medium text-cyan-300">
+                            <BookOpen className="h-3.5 w-3.5" />
                             Base: {task.baseInstruction.name}
                           </span>
                           {task.baseInstruction.tags.map((entry) => (
                             <span
                               key={entry.tag.id}
-                              className="inline-flex items-center gap-0.5 rounded-full border border-teal-500/20 bg-teal-500/10 px-1.5 py-0.5 text-[10px] text-teal-300"
+                              className="inline-flex items-center gap-1 rounded-full border border-teal-500/20 bg-teal-500/10 px-2 py-0.5 text-xs text-teal-300"
                             >
-                              <Tag className="h-2.5 w-2.5" />
+                              <Tag className="h-3 w-3" />
                               {entry.tag.name}
                             </span>
                           ))}
                         </div>
                       ) : null}
                       {task.description ? (
-                        <p className="mt-1.5 max-w-xs text-xs text-slate-400 line-clamp-2">
+                        <p className="mt-2 max-w-sm text-sm text-slate-300 line-clamp-2">
                           {task.description}
                         </p>
+                      ) : null}
+                      {taskNotes ? (
+                        <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-amber-300">
+                          <span className="inline-flex items-center gap-1 rounded-md border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 font-medium">
+                            <ListChecks className="h-3.5 w-3.5" />
+                            {taskNotes.points.length}{" "}
+                            {taskNotes.points.length === 1 ? "point" : "points"}
+                            {" · "}
+                            {taskNotes.links.length}{" "}
+                            {taskNotes.links.length === 1 ? "link" : "links"}
+                          </span>
+                        </div>
                       ) : null}
                       {task.baseInstruction || task.description ? (
                         <button
                           type="button"
-                          onClick={() => setInstructionsTask(task)}
-                          className="mt-1 inline-flex items-center gap-1 text-[11px] text-cyan-400 hover:text-cyan-300 underline underline-offset-2"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setInstructionsTask(task);
+                          }}
+                          className="mt-1.5 inline-flex items-center gap-1.5 text-xs font-medium text-cyan-400 hover:text-cyan-300 underline underline-offset-2"
                         >
-                          <BookOpen className="h-3 w-3" />
+                          <BookOpen className="h-3.5 w-3.5" />
                           View Instructions
                         </button>
                       ) : null}
                     </td>
 
                     {/* Contact Details */}
-                    <td className="px-4 py-3.5 align-top text-xs text-slate-300 space-y-1">
+                    <td className="px-5 py-4 align-top text-sm text-slate-300 space-y-1.5">
                       {task.contactPhone ? (
                         <a
                           href={`tel:${task.contactPhone}`}
-                          className="flex items-center gap-1.5 text-slate-300 hover:text-indigo-400 transition"
+                          onClick={(e) => e.stopPropagation()}
+                          className="flex items-center gap-2 text-slate-200 hover:text-indigo-400 transition"
                         >
-                          <Phone className="h-3 w-3 text-slate-500" />
+                          <Phone className="h-3.5 w-3.5 shrink-0 text-slate-500" />
                           <span>{task.contactPhone}</span>
                         </a>
                       ) : null}
                       {task.contactEmail ? (
                         <a
                           href={`mailto:${task.contactEmail}`}
-                          className="flex items-center gap-1.5 text-slate-300 hover:text-indigo-400 transition"
+                          onClick={(e) => e.stopPropagation()}
+                          className="flex items-center gap-2 text-slate-200 hover:text-indigo-400 transition break-all"
                         >
-                          <Mail className="h-3 w-3 text-slate-500" />
+                          <Mail className="h-3.5 w-3.5 shrink-0 text-slate-500" />
                           <span>{task.contactEmail}</span>
                         </a>
                       ) : null}
                       {task.contactDetail ? (
-                        <p className="text-[11px] text-slate-400 italic max-w-[180px] truncate">
+                        <p className="text-xs text-slate-400 italic max-w-[210px] truncate">
                           {task.contactDetail}
                         </p>
                       ) : null}
@@ -781,25 +863,23 @@ export function TasksView() {
                     </td>
 
                     {/* Creator */}
-                    <td className="px-4 py-3.5 align-top">
-                      <div className="flex items-center gap-1.5 text-xs text-slate-200">
-                        <UserIcon className="h-3.5 w-3.5 shrink-0 text-indigo-400" />
+                    <td className="px-5 py-4 align-top">
+                      <div className="flex items-center gap-2 text-sm text-slate-200">
+                        <UserIcon className="h-4 w-4 shrink-0 text-indigo-400" />
                         <span className="font-medium">{displayCreator}</span>
                       </div>
                     </td>
 
                     {/* Assignee */}
-                    <td className="px-4 py-3.5 align-top">
+                    <td className="px-5 py-4 align-top">
                       {task.assignedTo ? (
-                        <div className="flex items-center gap-2">
-                          <div>
-                            <p className="font-medium text-white text-xs">
-                              {task.assignedTo.name}
-                            </p>
-                            <p className="text-[11px] text-slate-400">
-                              {task.assignedTo.email}
-                            </p>
-                          </div>
+                        <div className="space-y-0.5">
+                          <p className="font-medium text-white text-sm">
+                            {task.assignedTo.name}
+                          </p>
+                          <p className="text-xs text-slate-400">
+                            {task.assignedTo.email}
+                          </p>
                         </div>
                       ) : (
                         <Badge value="UNASSIGNED" />
@@ -807,11 +887,12 @@ export function TasksView() {
                       {canAssignThisTask ? (
                         <button
                           type="button"
-                          onClick={() => {
+                          onClick={(e) => {
+                            e.stopPropagation();
                             setError(null);
                             setReassignTask(task);
                           }}
-                          className="mt-1 block text-[11px] text-indigo-400 hover:text-indigo-300 underline underline-offset-2"
+                          className="mt-1.5 block text-xs font-medium text-indigo-400 hover:text-indigo-300 underline underline-offset-2"
                         >
                           {task.assignedTo ? "Reassign" : "Assign now"}
                         </button>
@@ -819,9 +900,9 @@ export function TasksView() {
                     </td>
 
                     {/* Created Date */}
-                    <td className="px-4 py-3.5 align-top text-xs text-slate-400 whitespace-nowrap">
-                      <div className="flex items-center gap-1.5">
-                        <Calendar className="h-3.5 w-3.5 text-slate-500" />
+                    <td className="px-5 py-4 align-top text-sm text-slate-300 whitespace-nowrap">
+                      <div className="flex items-center gap-2">
+                        <Calendar className="h-4 w-4 text-slate-500" />
                         <span>
                           {new Date(task.createdAt).toLocaleDateString(
                             undefined,
@@ -836,46 +917,52 @@ export function TasksView() {
                     </td>
 
                     {/* Priority & Due */}
-                    <td className="px-4 py-3.5 align-top space-y-1">
+                    <td className="px-5 py-4 align-top space-y-1.5">
                       <div>
                         <Badge value={task.priority} />
                       </div>
                       {task.dueDate ? (
-                        <p className="flex items-center gap-1 text-[11px] text-slate-400">
-                          <Clock className="h-3 w-3 text-slate-500" />
+                        <p className="flex items-center gap-1.5 text-xs text-slate-300">
+                          <Clock className="h-3.5 w-3.5 text-slate-500" />
                           Due: {new Date(task.dueDate).toLocaleDateString()}
                         </p>
                       ) : null}
                     </td>
 
-                    {/* Call & Result */}
-                    <td className="px-4 py-3.5 align-top space-y-1">
-                      {task.result ? (
-                        <Badge value={task.result} />
-                      ) : (
-                        <Badge value="PENDING" />
-                      )}
+                    {/* Call Audio & Result */}
+                    <td
+                      className="px-5 py-4 align-top space-y-2"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <div>
+                        {task.result ? (
+                          <Badge value={task.result} />
+                        ) : (
+                          <Badge value="PENDING" />
+                        )}
+                      </div>
 
-                      {task.callDuration ? (
-                        <p className="text-[11px] text-slate-300 flex items-center gap-1">
-                          <Clock className="h-3 w-3 text-slate-500" />
-                          Duration: {task.callDuration}
-                        </p>
-                      ) : null}
-
-                      {task.callDetail ? (
-                        <button
-                          type="button"
-                          onClick={() => setDetailTask(task)}
-                          className="text-[11px] text-indigo-400 hover:text-indigo-300 underline block"
-                        >
-                          View Call Notes
-                        </button>
+                      {task.callAudioUrl ? (
+                        <div className="space-y-1">
+                          <span className="inline-flex items-center gap-1 text-xs font-medium text-indigo-300">
+                            <Mic className="h-3.5 w-3.5" />
+                            Call Recording
+                          </span>
+                          <audio
+                            controls
+                            preload="none"
+                            src={task.callAudioUrl}
+                            className="h-8 w-48"
+                          />
+                        </div>
                       ) : null}
                     </td>
 
                     {/* Status */}
-                    <td className="px-4 py-3.5 align-top">
+                    <td
+                      className="px-5 py-4 align-top"
+                      onClick={(e) => e.stopPropagation()}
+                    >
                       {canChangeStatus ? (
                         <select
                           value={task.status}
@@ -885,7 +972,7 @@ export function TasksView() {
                               status: e.target.value as TaskStatus,
                             })
                           }
-                          className="rounded-lg border border-slate-700 bg-slate-800/90 px-2 py-1 text-xs text-white outline-none focus:border-indigo-400"
+                          className="rounded-lg border border-slate-700 bg-slate-800/90 px-2.5 py-1.5 text-sm text-white outline-none focus:border-indigo-400"
                         >
                           {allStatuses.map((st) => (
                             <option key={st} value={st}>
@@ -899,19 +986,19 @@ export function TasksView() {
                     </td>
 
                     {/* Actions */}
-                    <td className="px-4 py-3.5 align-top text-right whitespace-nowrap">
+                    <td
+                      className="px-5 py-4 align-top text-right whitespace-nowrap"
+                      onClick={(e) => e.stopPropagation()}
+                    >
                       <div className="inline-flex items-center justify-end gap-2">
                         {canLogCall ? (
                           <button
                             type="button"
-                            onClick={() => {
-                              setError(null);
-                              setLogCallTask(task);
-                            }}
-                            className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-500/20 px-2.5 py-1 text-xs font-medium text-indigo-300 hover:bg-indigo-500/30 transition border border-indigo-500/30"
+                            onClick={() => openLogCallModal(task)}
+                            className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-500/20 px-3 py-1.5 text-xs font-medium text-indigo-300 hover:bg-indigo-500/30 transition border border-indigo-500/30"
                           >
                             <PhoneCall className="h-3.5 w-3.5" />
-                            Log Call
+                            Update Call
                           </button>
                         ) : null}
 
@@ -919,9 +1006,9 @@ export function TasksView() {
                           <button
                             type="button"
                             onClick={() => openEditModal(task)}
-                            className="inline-flex items-center gap-1 rounded-lg border border-slate-700 px-2 py-1 text-xs text-slate-200 hover:bg-slate-800 transition"
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-800 transition"
                           >
-                            <Pencil className="h-3 w-3" />
+                            <Pencil className="h-3.5 w-3.5" />
                             Edit
                           </button>
                         ) : null}
@@ -930,9 +1017,9 @@ export function TasksView() {
                           <button
                             type="button"
                             onClick={() => deleteTask.mutate(task.id)}
-                            className="inline-flex items-center gap-1 rounded-lg border border-rose-500/30 px-2 py-1 text-xs text-rose-300 hover:bg-rose-500/10 transition"
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/30 px-3 py-1.5 text-xs font-medium text-rose-300 hover:bg-rose-500/10 transition"
                           >
-                            <Trash2 className="h-3 w-3" />
+                            <Trash2 className="h-3.5 w-3.5" />
                             Delete
                           </button>
                         ) : null}
@@ -945,7 +1032,7 @@ export function TasksView() {
               {!isLoading && filtered.length === 0 ? (
                 <tr>
                   <td
-                    className="px-4 py-12 text-center text-slate-400"
+                    className="px-5 py-12 text-center text-base text-slate-400"
                     colSpan={9}
                   >
                     No tasks match the selected criteria.
@@ -963,6 +1050,7 @@ export function TasksView() {
           title={
             editingTask ? `Edit Task: ${editingTask.title}` : "Create New Task"
           }
+          size="xl"
           onClose={() => {
             resetTaskForm();
             setTaskModalOpen(false);
@@ -973,6 +1061,28 @@ export function TasksView() {
             onSubmit={async (e) => {
               e.preventDefault();
               setError(null);
+
+              const pendingPoints = [
+                ...formNotePoints,
+                ...(newPointText.trim() ? [newPointText.trim()] : []),
+              ];
+              const pendingLinks = [...formNoteLinks];
+              if (newLinkUrl.trim()) {
+                const safePendingUrl = sanitizeNoteUrl(newLinkUrl);
+                if (!safePendingUrl) {
+                  setError("Please enter a valid http/https link URL");
+                  return;
+                }
+                pendingLinks.push({
+                  label: newLinkLabel.trim() || safePendingUrl,
+                  url: safePendingUrl,
+                });
+              }
+
+              const builtNotes: TaskNotes | null =
+                pendingPoints.length > 0 || pendingLinks.length > 0
+                  ? { points: pendingPoints, links: pendingLinks }
+                  : null;
 
               const payload = {
                 title: formTitle.trim(),
@@ -986,14 +1096,9 @@ export function TasksView() {
                 contactPhone: formContactPhone.trim() || null,
                 contactEmail: formContactEmail.trim() || null,
                 contactDetail: formContactDetail.trim() || null,
+                notes: builtNotes,
                 ...(canAssign
                   ? { assignedToId: formAssignedToId || null }
-                  : {}),
-                ...(canEditCallDetails
-                  ? {
-                      callDuration: formCallDuration.trim() || null,
-                      callDetail: formCallDetail.trim() || null,
-                    }
                   : {}),
                 priority: formPriority,
                 dueDate: formDueDate || null,
@@ -1374,46 +1479,163 @@ export function TasksView() {
               />
             </div>
 
-            {/* Optional Call Details (Task Creator / Admin) */}
-            {canEditCallDetails ? (
-              <div className="space-y-3 rounded-xl border border-slate-800 bg-slate-900/50 p-3.5">
-                <p className="text-xs font-semibold uppercase tracking-wider text-indigo-300">
-                  Call Details (Optional)
+            {/* Notes for Caller (Talking Points & Links) */}
+            <div className="space-y-4 rounded-xl border border-amber-500/30 bg-amber-500/5 p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="text-xs font-semibold uppercase tracking-wider text-amber-300 flex items-center gap-1.5">
+                  <ListChecks className="h-4 w-4" />
+                  Notes for Caller (Points & Reference Links)
+                </label>
+                <span className="text-xs text-slate-400">
+                  Shown to the Caller while talking to the lead
+                </span>
+              </div>
+
+              {/* Talking Points List */}
+              <div className="space-y-2">
+                <p className="text-xs font-medium uppercase tracking-wider text-slate-300">
+                  Talking Points ({formNotePoints.length})
                 </p>
-                <div>
-                  <label className="block text-xs font-medium uppercase tracking-wider text-slate-300">
-                    Call Duration
-                  </label>
+
+                {formNotePoints.length > 0 ? (
+                  <ul className="space-y-2">
+                    {formNotePoints.map((point, index) => (
+                      <li key={`${index}-${point}`} className="flex gap-2">
+                        <span className="mt-2 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-amber-500/20 text-xs font-semibold text-amber-300">
+                          {index + 1}
+                        </span>
+                        <input
+                          type="text"
+                          value={point}
+                          onChange={(e) =>
+                            setFormNotePoints((prev) =>
+                              prev.map((p, idx) =>
+                                idx === index ? e.target.value : p,
+                              ),
+                            )
+                          }
+                          className="w-full rounded-xl border border-slate-700/80 bg-slate-800/90 px-3 py-2 text-sm text-white outline-none focus:border-amber-400"
+                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setFormNotePoints((prev) =>
+                              prev.filter((_, idx) => idx !== index),
+                            )
+                          }
+                          className="shrink-0 rounded-xl border border-rose-500/30 px-2.5 text-rose-300 hover:bg-rose-500/10 transition"
+                          title="Remove point"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+
+                <div className="flex gap-2">
                   <input
-                    value={formCallDuration}
-                    onChange={(e) => setFormCallDuration(e.target.value)}
-                    placeholder="e.g. 15 mins, 00:12:45"
+                    type="text"
+                    value={newPointText}
+                    onChange={(e) => setNewPointText(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        handleAddNotePoint();
+                      }
+                    }}
+                    placeholder="Add a key point for the caller to mention..."
                     className={inputClass}
                   />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium uppercase tracking-wider text-slate-300">
-                    Call Details & Discussion Notes
-                  </label>
-                  <textarea
-                    value={formCallDetail}
-                    onChange={(e) => setFormCallDetail(e.target.value)}
-                    rows={3}
-                    placeholder="Call summary, notes, or context..."
-                    className={inputClass}
-                  />
+                  <button
+                    type="button"
+                    onClick={handleAddNotePoint}
+                    disabled={!newPointText.trim()}
+                    className="mt-1.5 shrink-0 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3.5 py-2 text-xs font-semibold text-amber-300 hover:bg-amber-500/20 disabled:opacity-50 transition"
+                  >
+                    + Add Point
+                  </button>
                 </div>
               </div>
-            ) : null}
 
-            {/* Call result & status notice */}
+              {/* Reference Links List */}
+              <div className="space-y-2 border-t border-amber-500/20 pt-3">
+                <p className="text-xs font-medium uppercase tracking-wider text-slate-300">
+                  Reference Links ({formNoteLinks.length})
+                </p>
+
+                {formNoteLinks.length > 0 ? (
+                  <div className="space-y-2">
+                    {formNoteLinks.map((link, index) => (
+                      <div
+                        key={`${index}-${link.url}`}
+                        className="flex items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-900/70 px-3 py-2 text-sm"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <p className="font-medium text-white truncate">
+                            {link.label}
+                          </p>
+                          <p className="text-xs text-indigo-300 truncate">
+                            {link.url}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setFormNoteLinks((prev) =>
+                              prev.filter((_, idx) => idx !== index),
+                            )
+                          }
+                          className="shrink-0 rounded-lg p-1.5 text-rose-300 hover:bg-rose-500/10 transition"
+                          title="Remove link"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
+
+                <div className="grid gap-2 sm:grid-cols-[1fr_1.4fr_auto]">
+                  <input
+                    type="text"
+                    value={newLinkLabel}
+                    onChange={(e) => setNewLinkLabel(e.target.value)}
+                    placeholder="Link label (e.g. Pricing Deck)"
+                    className={inputClass}
+                  />
+                  <input
+                    type="text"
+                    value={newLinkUrl}
+                    onChange={(e) => setNewLinkUrl(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        handleAddNoteLink();
+                      }
+                    }}
+                    placeholder="https://example.com/deck"
+                    className={inputClass}
+                  />
+                  <button
+                    type="button"
+                    onClick={handleAddNoteLink}
+                    disabled={!newLinkUrl.trim()}
+                    className="mt-1.5 shrink-0 rounded-xl border border-indigo-500/40 bg-indigo-500/10 px-3.5 py-2 text-xs font-semibold text-indigo-300 hover:bg-indigo-500/20 disabled:opacity-50 transition"
+                  >
+                    + Add Link
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* Call audio, result & status notice */}
             <div className="rounded-xl border border-slate-700/60 bg-slate-900/60 p-3 text-xs text-slate-400">
               <span className="font-semibold text-slate-300">
-                Result & Status:
+                Call Audio, Result & Status:
               </span>{" "}
               Managed exclusively by the assigned Caller (or Admin). Task
-              Creators can edit task & call details, but cannot modify Result or
-              Status.
+              Creators cannot upload call audio or modify Result or Status.
             </div>
 
             {error ? (
@@ -1443,6 +1665,7 @@ export function TasksView() {
       {manageOptionsOpen ? (
         <Modal
           title="Manage Options"
+          size="xl"
           onClose={() => setManageOptionsOpen(false)}
         >
           <div className="space-y-4">
@@ -2185,18 +2408,17 @@ export function TasksView() {
         </Modal>
       ) : null}
 
-      {/* 3. Modal: Log Call & Update Result */}
+      {/* 3. Modal: Update Call Audio, Result & Status (Caller / Admin) */}
       {logCallTask &&
-      (canEditCallDetails || canEditResult) &&
-      (canEditAny ||
-        logCallTask.assignedToId === user.id ||
-        (canEditOwn && logCallTask.createdById === user.id)) ? (
+      (canEditCallAudio || canEditResult) &&
+      (canEditAny || logCallTask.assignedToId === user.id) ? (
         <Modal
-          title={`Log Call: ${logCallTask.title}`}
+          title={`Update Call: ${logCallTask.title}`}
+          size="xl"
           onClose={() => setLogCallTask(null)}
         >
           <form
-            className="space-y-4"
+            className="space-y-5"
             onSubmit={async (e) => {
               e.preventDefault();
               const form = new FormData(e.currentTarget);
@@ -2205,11 +2427,8 @@ export function TasksView() {
               try {
                 await updateTask.mutateAsync({
                   id: logCallTask.id,
-                  ...(canEditCallDetails
-                    ? {
-                        callDuration: String(form.get("callDuration") ?? ""),
-                        callDetail: String(form.get("callDetail") ?? ""),
-                      }
+                  ...(canEditCallAudio
+                    ? { callAudioUrl: logCallAudioUrl }
                     : {}),
                   ...(canEditResult
                     ? { result: (form.get("result") as TaskResult) || null }
@@ -2227,15 +2446,15 @@ export function TasksView() {
                 setError(
                   err instanceof Error
                     ? err.message
-                    : "Failed to update call details",
+                    : "Failed to update call outcome",
                 );
               }
             }}
           >
-            {/* Task summary & 2-layer instructions */}
-            <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-3.5 text-xs text-slate-300 space-y-2">
+            {/* Task summary, Notes & 2-layer instructions */}
+            <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-4 text-sm text-slate-300 space-y-3">
               <div className="space-y-1">
-                <p className="font-semibold text-white">
+                <p className="text-base font-semibold text-white">
                   {logCallTask.businessName || logCallTask.title}
                 </p>
                 {logCallTask.contactPhone ? (
@@ -2246,60 +2465,142 @@ export function TasksView() {
                 ) : null}
               </div>
 
+              {(() => {
+                const callerNotes = normalizeTaskNotes(logCallTask.notes);
+                if (!callerNotes) return null;
+                return (
+                  <div className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-3 space-y-2.5">
+                    <p className="text-xs font-semibold uppercase tracking-wider text-amber-300 flex items-center gap-1.5">
+                      <ListChecks className="h-4 w-4" />
+                      Notes to Keep in Mind
+                    </p>
+                    {callerNotes.points.length > 0 ? (
+                      <ul className="space-y-1.5 text-sm text-slate-200">
+                        {callerNotes.points.map((point, idx) => (
+                          <li
+                            key={`${idx}-${point}`}
+                            className="flex items-start gap-2"
+                          >
+                            <span className="mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-amber-500/20 text-xs font-semibold text-amber-300">
+                              {idx + 1}
+                            </span>
+                            <span>{point}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    ) : null}
+                    {callerNotes.links.length > 0 ? (
+                      <div className="flex flex-wrap gap-2 pt-1">
+                        {callerNotes.links.map((link, idx) => (
+                          <a
+                            key={`${idx}-${link.url}`}
+                            href={link.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-500/30 bg-indigo-500/10 px-2.5 py-1 text-xs font-medium text-indigo-300 hover:bg-indigo-500/20 transition"
+                          >
+                            <ExternalLink className="h-3.5 w-3.5" />
+                            {link.label}
+                          </a>
+                        ))}
+                      </div>
+                    ) : null}
+                  </div>
+                );
+              })()}
+
               {logCallTask.baseInstruction ? (
-                <div className="rounded-lg border border-cyan-500/20 bg-cyan-500/5 p-2.5 space-y-1">
-                  <p className="text-[10px] font-semibold uppercase tracking-wider text-cyan-300 flex items-center gap-1">
-                    <BookOpen className="h-3 w-3" />
+                <div className="rounded-lg border border-cyan-500/20 bg-cyan-500/5 p-3 space-y-1">
+                  <p className="text-xs font-semibold uppercase tracking-wider text-cyan-300 flex items-center gap-1.5">
+                    <BookOpen className="h-3.5 w-3.5" />
                     Base Instruction: {logCallTask.baseInstruction.name}
                   </p>
-                  <p className="max-h-28 overflow-y-auto whitespace-pre-wrap text-slate-300">
+                  <p className="max-h-32 overflow-y-auto whitespace-pre-wrap text-sm text-slate-300">
                     {logCallTask.baseInstruction.content}
                   </p>
                 </div>
               ) : null}
 
               {logCallTask.description ? (
-                <div className="rounded-lg border border-slate-800 bg-slate-950/60 p-2.5 space-y-1">
-                  <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                <div className="rounded-lg border border-slate-800 bg-slate-950/60 p-3 space-y-1">
+                  <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
                     Task-Specific Instructions
                   </p>
-                  <p className="max-h-28 overflow-y-auto whitespace-pre-wrap text-slate-200">
+                  <p className="max-h-32 overflow-y-auto whitespace-pre-wrap text-sm text-slate-200">
                     {logCallTask.description}
                   </p>
                 </div>
               ) : null}
             </div>
 
-            {/* Call Duration */}
-            {canEditCallDetails ? (
-              <div>
-                <label className="block text-xs font-medium uppercase tracking-wider text-slate-300">
-                  Call Duration
-                </label>
-                <input
-                  name="callDuration"
-                  defaultValue={logCallTask.callDuration ?? ""}
-                  placeholder="e.g. 15 mins, 00:12:45"
-                  className={inputClass}
-                  required={canEditResult}
-                />
-              </div>
-            ) : null}
+            {/* Call Audio Recording Upload (Caller / Admin only) */}
+            {canEditCallAudio ? (
+              <div className="space-y-3 rounded-xl border border-indigo-500/30 bg-indigo-500/5 p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label className="text-xs font-semibold uppercase tracking-wider text-indigo-300 flex items-center gap-1.5">
+                    <Mic className="h-4 w-4" />
+                    Call Audio Recording (Optional)
+                  </label>
+                  <span className="text-xs text-slate-400">
+                    MP3, WAV, M4A, OGG, WEBM · max 25 MB
+                  </span>
+                </div>
 
-            {/* Call Details */}
-            {canEditCallDetails ? (
-              <div>
-                <label className="block text-xs font-medium uppercase tracking-wider text-slate-300">
-                  Call Details & Discussion Notes
+                <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-indigo-500/40 bg-indigo-500/15 px-4 py-2.5 text-sm font-medium text-indigo-200 hover:bg-indigo-500/25 transition">
+                  <Upload className="h-4 w-4" />
+                  <span>
+                    {uploadTaskAudio.isPending
+                      ? "Uploading audio…"
+                      : logCallAudioUrl
+                        ? "Replace Audio Recording"
+                        : "Upload Audio Recording"}
+                  </span>
+                  <input
+                    type="file"
+                    accept="audio/*,.mp3,.wav,.m4a,.ogg,.webm,.aac,.flac,.opus"
+                    className="hidden"
+                    disabled={uploadTaskAudio.isPending}
+                    onChange={async (event) => {
+                      const file = event.target.files?.[0];
+                      event.target.value = "";
+                      if (!file) return;
+                      setError(null);
+                      try {
+                        const result = await uploadTaskAudio.mutateAsync(file);
+                        setLogCallAudioUrl(result.url);
+                      } catch (err) {
+                        setError(
+                          err instanceof Error
+                            ? err.message
+                            : "Audio upload failed",
+                        );
+                      }
+                    }}
+                  />
                 </label>
-                <textarea
-                  name="callDetail"
-                  defaultValue={logCallTask.callDetail ?? ""}
-                  rows={4}
-                  placeholder="Summarize client feedback, objections, interest level, next steps..."
-                  className={inputClass}
-                  required={canEditResult}
-                />
+
+                {logCallAudioUrl ? (
+                  <div className="space-y-2 rounded-xl border border-slate-800 bg-slate-900/70 p-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-medium text-emerald-300">
+                        Audio attached
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setLogCallAudioUrl(null)}
+                        className="text-xs text-rose-300 hover:text-rose-200 underline"
+                      >
+                        Remove audio
+                      </button>
+                    </div>
+                    <audio
+                      controls
+                      preload="metadata"
+                      src={logCallAudioUrl}
+                      className="w-full"
+                    />
+                  </div>
+                ) : null}
               </div>
             ) : null}
 
@@ -2310,7 +2611,7 @@ export function TasksView() {
                   Call Outcome (Result) *
                 </label>
                 <div className="grid grid-cols-2 gap-3">
-                  <label className="flex items-center gap-2.5 rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-3 text-sm font-medium text-emerald-300 cursor-pointer hover:bg-emerald-500/20 transition">
+                  <label className="flex items-center gap-2.5 rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-3.5 text-sm font-medium text-emerald-300 cursor-pointer hover:bg-emerald-500/20 transition">
                     <input
                       type="radio"
                       name="result"
@@ -2323,7 +2624,7 @@ export function TasksView() {
                     <span>PASS</span>
                   </label>
 
-                  <label className="flex items-center gap-2.5 rounded-xl border border-rose-500/40 bg-rose-500/10 p-3 text-sm font-medium text-rose-300 cursor-pointer hover:bg-rose-500/20 transition">
+                  <label className="flex items-center gap-2.5 rounded-xl border border-rose-500/40 bg-rose-500/10 p-3.5 text-sm font-medium text-rose-300 cursor-pointer hover:bg-rose-500/20 transition">
                     <input
                       type="radio"
                       name="result"
@@ -2381,12 +2682,10 @@ export function TasksView() {
 
             <button
               type="submit"
-              disabled={updateTask.isPending}
+              disabled={updateTask.isPending || uploadTaskAudio.isPending}
               className="w-full rounded-xl bg-indigo-500 py-2.5 text-sm font-semibold text-white hover:bg-indigo-400 disabled:opacity-60 transition"
             >
-              {updateTask.isPending
-                ? "Saving call details…"
-                : "Save Call Details"}
+              {updateTask.isPending ? "Saving…" : "Save Call Outcome"}
             </button>
           </form>
         </Modal>
@@ -2465,58 +2764,7 @@ export function TasksView() {
         </Modal>
       ) : null}
 
-      {/* 5. Modal: View Call Notes */}
-      {detailTask ? (
-        <Modal
-          title={`Call Details: ${detailTask.title}`}
-          onClose={() => setDetailTask(null)}
-        >
-          <div className="space-y-4">
-            <div className="grid grid-cols-2 gap-3">
-              <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-3">
-                <span className="text-[11px] uppercase tracking-wider text-slate-400 block">
-                  Outcome Result
-                </span>
-                <div className="mt-1">
-                  {detailTask.result ? (
-                    <Badge value={detailTask.result} />
-                  ) : (
-                    <Badge value="PENDING" />
-                  )}
-                </div>
-              </div>
-
-              <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-3">
-                <span className="text-[11px] uppercase tracking-wider text-slate-400 block">
-                  Call Duration
-                </span>
-                <span className="text-sm font-medium text-white mt-1 block">
-                  {detailTask.callDuration || "Not recorded"}
-                </span>
-              </div>
-            </div>
-
-            <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-3.5">
-              <span className="text-[11px] uppercase tracking-wider text-slate-400 block mb-1.5">
-                Discussion Notes
-              </span>
-              <p className="text-sm text-slate-200 whitespace-pre-wrap leading-relaxed">
-                {detailTask.callDetail || "No call notes available."}
-              </p>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => setDetailTask(null)}
-              className="w-full rounded-xl bg-slate-800 py-2.5 text-sm font-semibold text-slate-200 hover:bg-slate-700 transition"
-            >
-              Close
-            </button>
-          </div>
-        </Modal>
-      ) : null}
-
-      {/* 6. Modal: Manage Base Instructions & Tags (Admin) */}
+      {/* 5. Modal: Manage Base Instructions & Tags (Admin) */}
       {baseInstructionsOpen && canManageBaseInstructions ? (
         <BaseInstructionsModal onClose={() => setBaseInstructionsOpen(false)} />
       ) : null}
@@ -2592,6 +2840,40 @@ export function TasksView() {
             </button>
           </div>
         </Modal>
+      ) : null}
+
+      {/* 8. Modal: Full Task Details (click any task row) */}
+      {selectedTask ? (
+        <TaskDetailModal
+          task={selectedTask}
+          onClose={() => setSelectedTask(null)}
+          canEdit={
+            canEditAny || (canEditOwn && selectedTask.createdById === user.id)
+          }
+          canAssign={
+            canAssign && (canEditAny || selectedTask.createdById === user.id)
+          }
+          canLogCall={
+            (canEditCallAudio || canEditResult) &&
+            (canEditAny || selectedTask.assignedToId === user.id)
+          }
+          onEdit={() => {
+            const target = selectedTask;
+            setSelectedTask(null);
+            openEditModal(target);
+          }}
+          onAssign={() => {
+            const target = selectedTask;
+            setSelectedTask(null);
+            setError(null);
+            setReassignTask(target);
+          }}
+          onLogCall={() => {
+            const target = selectedTask;
+            setSelectedTask(null);
+            openLogCallModal(target);
+          }}
+        />
       ) : null}
     </div>
   );

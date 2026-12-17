@@ -22,8 +22,8 @@ export const PERMISSIONS = {
   TASKS_DELETE_OWN: "tasks:delete_own",
   TASKS_ASSIGN: "tasks:assign",
 
-  // Task execution (call details, result & status)
-  TASKS_EDIT_CALL_DETAILS: "tasks:edit_call_details",
+  // Task execution (call audio, result & status)
+  TASKS_EDIT_CALL_AUDIO: "tasks:edit_call_audio",
   TASKS_EDIT_RESULT: "tasks:edit_result",
   TASKS_EDIT_STATUS: "tasks:edit_status",
   TASKS_BE_ASSIGNED: "tasks:be_assigned",
@@ -80,7 +80,7 @@ export const ROLE_CONFIG = {
       PERMISSIONS.TASKS_EDIT_ANY,
       PERMISSIONS.TASKS_DELETE_ANY,
       PERMISSIONS.TASKS_ASSIGN,
-      PERMISSIONS.TASKS_EDIT_CALL_DETAILS,
+      PERMISSIONS.TASKS_EDIT_CALL_AUDIO,
       PERMISSIONS.TASKS_EDIT_RESULT,
       PERMISSIONS.TASKS_EDIT_STATUS,
       PERMISSIONS.TASK_OPTIONS_MANAGE,
@@ -101,7 +101,7 @@ export const ROLE_CONFIG = {
     key: "TASK_CREATOR",
     label: "Task Creator",
     description:
-      "Creates tasks, views and edits or deletes own created tasks (including call details), and assigns callers. Cannot edit status or outcome result.",
+      "Creates tasks with notes, links, and instructions; edits or deletes own tasks; assigns callers. Cannot upload call audio or edit status/result.",
     assignableToEmployees: true,
     badgeColor: "indigo",
     permissions: [
@@ -110,7 +110,6 @@ export const ROLE_CONFIG = {
       PERMISSIONS.TASKS_EDIT_OWN,
       PERMISSIONS.TASKS_DELETE_OWN,
       PERMISSIONS.TASKS_ASSIGN,
-      PERMISSIONS.TASKS_EDIT_CALL_DETAILS,
       PERMISSIONS.BASE_INSTRUCTIONS_VIEW,
       PERMISSIONS.EMPLOYEES_LIST_ASSIGNEES,
       PERMISSIONS.STATS_VIEW_OWN,
@@ -121,12 +120,12 @@ export const ROLE_CONFIG = {
     key: "CALLER",
     label: "Caller",
     description:
-      "Task executor who views assigned tasks and updates call details, outcome result, and task status.",
+      "Task executor who views assigned tasks, uploads call audio recordings, and updates outcome result and task status.",
     assignableToEmployees: true,
     badgeColor: "emerald",
     permissions: [
       PERMISSIONS.TASKS_VIEW_ASSIGNED,
-      PERMISSIONS.TASKS_EDIT_CALL_DETAILS,
+      PERMISSIONS.TASKS_EDIT_CALL_AUDIO,
       PERMISSIONS.TASKS_EDIT_RESULT,
       PERMISSIONS.TASKS_EDIT_STATUS,
       PERMISSIONS.TASKS_BE_ASSIGNED,
@@ -152,7 +151,7 @@ export const ROLE_CONFIG = {
     badgeColor: "slate",
     permissions: [
       PERMISSIONS.TASKS_VIEW_ASSIGNED,
-      PERMISSIONS.TASKS_EDIT_CALL_DETAILS,
+      PERMISSIONS.TASKS_EDIT_CALL_AUDIO,
       PERMISSIONS.TASKS_EDIT_RESULT,
       PERMISSIONS.TASKS_EDIT_STATUS,
       PERMISSIONS.BASE_INSTRUCTIONS_VIEW,

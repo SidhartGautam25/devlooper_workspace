@@ -181,6 +181,8 @@ model Task {
 
   callDuration String?
   callDetail   String?     @db.Text
+  callAudioUrl String?
+  notes        Json?
   result       TaskResult?
 
   createdById String

@@ -103,8 +103,8 @@ export function BaseInstructionsModal({
   }, [baseInstructions, filterTagId, searchQuery]);
 
   return (
-    <Modal title="Manage Base Instructions & Tags" onClose={onClose}>
-      <div className="space-y-4">
+    <Modal title="Manage Base Instructions & Tags" onClose={onClose} size="xl">
+      <div className="space-y-5 text-sm">
         {/* Tabs */}
         <div className="flex border-b border-slate-800">
           <button

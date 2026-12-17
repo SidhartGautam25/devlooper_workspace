@@ -4,6 +4,7 @@ import { handleRouteError, jsonSuccess } from "@/lib/http/response";
 import { requireCurrentUser } from "@/lib/http/session";
 import { TaskService } from "@/lib/services/TaskService";
 import { UserService } from "@/lib/services/UserService";
+import type { TaskNotes } from "@/lib/tasks/notes";
 
 export const TaskController = {
   async list() {
@@ -44,8 +45,7 @@ export const TaskController = {
         contactDetail?: string | null;
         contactPhone?: string | null;
         contactEmail?: string | null;
-        callDuration?: string | null;
-        callDetail?: string | null;
+        notes?: TaskNotes | null;
       };
       const task = await TaskService.createTask(currentUser, {
         title: body.title ?? "",
@@ -62,8 +62,7 @@ export const TaskController = {
         contactDetail: body.contactDetail,
         contactPhone: body.contactPhone,
         contactEmail: body.contactEmail,
-        callDuration: body.callDuration,
-        callDetail: body.callDetail,
+        notes: body.notes,
       });
       return jsonSuccess(task, 201);
     } catch (error) {
@@ -90,8 +89,8 @@ export const TaskController = {
         contactDetail?: string | null;
         contactPhone?: string | null;
         contactEmail?: string | null;
-        callDuration?: string | null;
-        callDetail?: string | null;
+        notes?: TaskNotes | null;
+        callAudioUrl?: string | null;
         result?: TaskResult | null;
       };
 

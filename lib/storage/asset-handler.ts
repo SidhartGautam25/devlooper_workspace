@@ -58,9 +58,11 @@ export async function handleAssetRequest(
     });
   }
 
-  const headers = {
+  const totalLength = file.buffer.length;
+  const rangeHeader = request.headers.get("range");
+  const baseHeaders = {
     "Content-Type": file.contentType,
-    "Content-Length": String(file.buffer.length),
+    "Accept-Ranges": "bytes",
     "Cache-Control": "public, max-age=31536000, immutable",
     "Access-Control-Allow-Origin": "*",
   };
@@ -68,12 +70,54 @@ export async function handleAssetRequest(
   if (request.method === "HEAD") {
     return new NextResponse(null, {
       status: 200,
-      headers,
+      headers: {
+        ...baseHeaders,
+        "Content-Length": String(totalLength),
+      },
     });
+  }
+
+  if (rangeHeader && totalLength > 0) {
+    const match = /^bytes=(\d*)-(\d*)$/.exec(rangeHeader.trim());
+    if (match) {
+      const start = match[1] ? Number.parseInt(match[1], 10) : 0;
+      const end = match[2]
+        ? Math.min(Number.parseInt(match[2], 10), totalLength - 1)
+        : totalLength - 1;
+
+      if (
+        Number.isFinite(start) &&
+        Number.isFinite(end) &&
+        start >= 0 &&
+        start <= end &&
+        start < totalLength
+      ) {
+        const chunk = file.buffer.subarray(start, end + 1);
+        return new NextResponse(new Uint8Array(chunk), {
+          status: 206,
+          headers: {
+            ...baseHeaders,
+            "Content-Range": `bytes ${start}-${end}/${totalLength}`,
+            "Content-Length": String(chunk.length),
+          },
+        });
+      }
+
+      return new NextResponse(null, {
+        status: 416,
+        headers: {
+          ...baseHeaders,
+          "Content-Range": `bytes */${totalLength}`,
+        },
+      });
+    }
   }
 
   return new NextResponse(new Uint8Array(file.buffer), {
     status: 200,
-    headers,
+    headers: {
+      ...baseHeaders,
+      "Content-Length": String(totalLength),
+    },
   });
 }

@@ -68,21 +68,23 @@ export function EmployeesView() {
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h2 className="text-2xl font-semibold text-white">Employees</h2>
-          <p className="mt-1 text-sm text-slate-400">
+          <h2 className="text-3xl font-bold tracking-tight text-white">
+            Employees
+          </h2>
+          <p className="mt-1.5 text-base text-slate-400">
             Create accounts, assign roles, reset passwords, and toggle access.
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2.5">
           <button
             type="button"
             onClick={() => {
               setError(null);
               setManageRolesOpen(true);
             }}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-purple-500/30 bg-purple-500/10 px-3.5 py-2 text-sm font-medium text-purple-300 hover:bg-purple-500/20 transition"
+            className="inline-flex items-center gap-2 rounded-xl border border-purple-500/30 bg-purple-500/10 px-4 py-2.5 text-sm font-medium text-purple-300 hover:bg-purple-500/20 transition"
           >
             <ShieldCheck className="h-4 w-4 text-purple-400" />
             Manage Roles ({roles.length})
@@ -93,7 +95,7 @@ export function EmployeesView() {
               setError(null);
               setCreateOpen(true);
             }}
-            className="rounded-lg bg-indigo-500 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-400 transition"
+            className="rounded-xl bg-indigo-500 px-4 py-2.5 text-sm font-semibold text-white hover:bg-indigo-400 transition"
           >
             Add new employee
           </button>
@@ -101,24 +103,24 @@ export function EmployeesView() {
       </div>
 
       <div className="overflow-x-auto rounded-2xl border border-slate-800 bg-[#1E293B]">
-        <table className="min-w-full text-left text-sm">
-          <thead className="border-b border-slate-800 text-slate-400">
+        <table className="min-w-[1220px] w-full text-left text-sm">
+          <thead className="border-b border-slate-800 text-xs uppercase tracking-wider text-slate-400">
             <tr>
-              <th className="px-4 py-3 font-medium">Name & ID</th>
-              <th className="px-4 py-3 font-medium">Access Role</th>
-              <th className="px-4 py-3 font-medium">Job Title</th>
-              <th className="px-4 py-3 font-medium">Email</th>
-              <th className="px-4 py-3 font-medium">Phone</th>
-              <th className="px-4 py-3 font-medium">Language & Region</th>
-              <th className="px-4 py-3 font-medium">Status</th>
-              <th className="px-4 py-3 font-medium">Tasks</th>
-              <th className="px-4 py-3 font-medium">Actions</th>
+              <th className="min-w-[180px] px-5 py-4 font-semibold">Name & ID</th>
+              <th className="min-w-[150px] px-5 py-4 font-semibold">Access Role</th>
+              <th className="min-w-[150px] px-5 py-4 font-semibold">Job Title</th>
+              <th className="min-w-[200px] px-5 py-4 font-semibold">Email</th>
+              <th className="min-w-[140px] px-5 py-4 font-semibold">Phone</th>
+              <th className="min-w-[170px] px-5 py-4 font-semibold">Language & Region</th>
+              <th className="min-w-[110px] px-5 py-4 font-semibold">Status</th>
+              <th className="min-w-[120px] px-5 py-4 font-semibold">Tasks</th>
+              <th className="min-w-[250px] px-5 py-4 font-semibold">Actions</th>
             </tr>
           </thead>
           <tbody>
             {isLoading ? (
               <tr>
-                <td className="px-4 py-6 text-slate-400" colSpan={9}>
+                <td className="px-5 py-8 text-base text-slate-400" colSpan={9}>
                   Loading employees…
                 </td>
               </tr>
@@ -131,22 +133,24 @@ export function EmployeesView() {
 
               return (
                 <tr key={employee.id} className="border-b border-slate-800/80">
-                  <td className="px-4 py-3">
-                    <p className="text-white font-medium">{employee.name}</p>
+                  <td className="px-5 py-4">
+                    <p className="text-base text-white font-semibold">
+                      {employee.name}
+                    </p>
                     {employee.employeeId ? (
                       <p
-                        className="font-mono text-[11px] text-slate-400 select-all"
+                        className="font-mono text-xs text-slate-400 select-all"
                         title={employee.employeeId}
                       >
                         ID: {employee.employeeId.slice(0, 8)}...
                       </p>
                     ) : null}
                   </td>
-                  <td className="px-4 py-3 text-xs">
+                  <td className="px-5 py-4 text-xs">
                     {roleDef ? (
                       <span
                         title={roleDef.description}
-                        className={`inline-flex items-center rounded-md border px-2 py-0.5 font-medium ${roleBadgeStyles[roleDef.badgeColor]}`}
+                        className={`inline-flex items-center rounded-md border px-2.5 py-1 text-xs font-medium ${roleBadgeStyles[roleDef.badgeColor]}`}
                       >
                         {roleDef.label}
                       </span>
@@ -154,49 +158,51 @@ export function EmployeesView() {
                       <span className="text-slate-500">—</span>
                     )}
                   </td>
-                  <td className="px-4 py-3 text-xs">
+                  <td className="px-5 py-4 text-xs">
                     {employee.employeeRole ? (
-                      <span className="inline-flex items-center rounded-md bg-purple-500/10 px-2 py-0.5 text-purple-300 border border-purple-500/20 font-medium">
+                      <span className="inline-flex items-center rounded-md bg-purple-500/10 px-2.5 py-1 text-xs text-purple-300 border border-purple-500/20 font-medium">
                         {employee.employeeRole.name}
                       </span>
                     ) : (
                       <span className="text-slate-500">—</span>
                     )}
                   </td>
-                <td className="px-4 py-3 text-slate-300">{employee.email}</td>
-                <td className="px-4 py-3 text-slate-300">
+                <td className="px-5 py-4 text-sm text-slate-200">
+                  {employee.email}
+                </td>
+                <td className="px-5 py-4 text-sm text-slate-300">
                   {employee.phone ?? "—"}
                 </td>
-                <td className="px-4 py-3 text-xs">
+                <td className="px-5 py-4 text-xs">
                   <div className="flex flex-wrap gap-1.5">
                     {employee.language ? (
-                      <span className="rounded-md bg-sky-500/10 px-2 py-0.5 text-sky-300 border border-sky-500/20">
+                      <span className="rounded-md bg-sky-500/10 px-2.5 py-1 text-sky-300 border border-sky-500/20">
                         {employee.language.name}
                       </span>
                     ) : (
                       <span className="text-slate-500">—</span>
                     )}
                     {employee.region ? (
-                      <span className="rounded-md bg-amber-500/10 px-2 py-0.5 text-amber-300 border border-amber-500/20">
+                      <span className="rounded-md bg-amber-500/10 px-2.5 py-1 text-amber-300 border border-amber-500/20">
                         {employee.region.name}
                       </span>
                     ) : null}
                   </div>
                 </td>
-                <td className="px-4 py-3">
+                <td className="px-5 py-4">
                   <Badge value={employee.isActive ? "ACTIVE" : "INACTIVE"} />
                 </td>
-                <td className="px-4 py-3 text-slate-300">
+                <td className="px-5 py-4 text-sm text-slate-300">
                   <span title="Assigned tasks">
                     {employee._count.assignedTasks} assigned
                   </span>
                   {employee._count.createdTasks ? (
-                    <span className="block text-[11px] text-slate-400">
+                    <span className="block text-xs text-slate-400">
                       {employee._count.createdTasks} created
                     </span>
                   ) : null}
                 </td>
-                <td className="px-4 py-3">
+                <td className="px-5 py-4">
                   <div className="flex flex-wrap gap-2">
                     <button
                       type="button"
@@ -204,9 +210,9 @@ export function EmployeesView() {
                         setError(null);
                         setEditEmployee(employee);
                       }}
-                      className="inline-flex items-center gap-1 rounded-md border border-slate-700 px-2 py-1 text-xs text-slate-200 hover:bg-slate-800"
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 px-2.5 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-800"
                     >
-                      <Pencil className="h-3 w-3" />
+                      <Pencil className="h-3.5 w-3.5" />
                       Edit
                     </button>
                     <button
@@ -217,7 +223,7 @@ export function EmployeesView() {
                           isActive: !employee.isActive,
                         })
                       }
-                      className="rounded-md border border-slate-700 px-2 py-1 text-xs hover:bg-slate-800"
+                      className="rounded-lg border border-slate-700 px-2.5 py-1.5 text-xs font-medium hover:bg-slate-800"
                     >
                       {employee.isActive ? "Deactivate" : "Activate"}
                     </button>
@@ -227,7 +233,7 @@ export function EmployeesView() {
                         setError(null);
                         setResetId(employee.id);
                       }}
-                      className="rounded-md border border-slate-700 px-2 py-1 text-xs hover:bg-slate-800"
+                      className="rounded-lg border border-slate-700 px-2.5 py-1.5 text-xs font-medium hover:bg-slate-800"
                     >
                       Reset password
                     </button>
