@@ -2,12 +2,14 @@
 
 import { useMemo, useState } from "react";
 import {
+  BookOpen,
   Building2,
   Calendar,
   CheckCircle2,
   Clock,
   Globe,
   Layers,
+  Lock,
   Mail,
   MapPin,
   Pencil,
@@ -23,9 +25,14 @@ import {
 } from "lucide-react";
 import { useAdminUser } from "@/components/admin/admin-user-context";
 import { Badge } from "@/components/admin/badge";
+import { BaseInstructionsModal } from "@/components/admin/base-instructions-modal";
 import { Modal } from "@/components/admin/modal";
 import { hasPermission } from "@/lib/rbac/permissions";
 import { PERMISSIONS } from "@/lib/rbac/roles.config";
+import {
+  useBaseInstructions,
+  useInstructionTags,
+} from "@/lib/hooks/use-base-instructions";
 import {
   useBusinessTypes,
   useCreateBusinessType,
@@ -108,6 +115,14 @@ export function TasksView() {
   );
   const canEditResult = hasPermission(user, PERMISSIONS.TASKS_EDIT_RESULT);
   const canEditStatus = hasPermission(user, PERMISSIONS.TASKS_EDIT_STATUS);
+  const canManageBaseInstructions = hasPermission(
+    user,
+    PERMISSIONS.BASE_INSTRUCTIONS_MANAGE,
+  );
+  const canViewBaseInstructions = hasPermission(
+    user,
+    PERMISSIONS.BASE_INSTRUCTIONS_VIEW,
+  );
 
   const { data: tasks = [], isLoading } = useTasks();
   const { data: assignableCallers = [] } =
@@ -117,6 +132,13 @@ export function TasksView() {
   const { data: regions = [] } = useRegions();
   const { data: taskGroups = [] } = useTaskGroups();
   const { data: roles = [] } = useRoles();
+  const { data: baseInstructions = [] } = useBaseInstructions(
+    undefined,
+    canViewBaseInstructions,
+  );
+  const { data: instructionTags = [] } = useInstructionTags(
+    canViewBaseInstructions,
+  );
 
   const createTask = useCreateTask();
   const updateTask = useUpdateTask();
@@ -149,10 +171,14 @@ export function TasksView() {
   const [languageFilter, setLanguageFilter] = useState<string>("ALL");
   const [regionFilter, setRegionFilter] = useState<string>("ALL");
   const [taskGroupFilter, setTaskGroupFilter] = useState<string>("ALL");
+  const [instructionTagFilter, setInstructionTagFilter] =
+    useState<string>("ALL");
 
   // Modals state
   const [taskModalOpen, setTaskModalOpen] = useState(false);
   const [editingTask, setEditingTask] = useState<Task | null>(null);
+  const [baseInstructionsOpen, setBaseInstructionsOpen] = useState(false);
+  const [instructionsTask, setInstructionsTask] = useState<Task | null>(null);
   const [manageOptionsOpen, setManageOptionsOpen] = useState(false);
   const [manageOptionsTab, setManageOptionsTab] = useState<
     "btypes" | "languages" | "regions" | "roles" | "taskgroups"
@@ -178,6 +204,8 @@ export function TasksView() {
 
   // Form states for Create Task modal (supports quick-fill from task groups)
   const [selectedTaskGroupId, setSelectedTaskGroupId] = useState("");
+  const [formBaseInstructionId, setFormBaseInstructionId] = useState("");
+  const [formBaseTagFilter, setFormBaseTagFilter] = useState("");
   const [formTitle, setFormTitle] = useState("");
   const [formDescription, setFormDescription] = useState("");
   const [formBusinessName, setFormBusinessName] = useState("");
@@ -196,6 +224,8 @@ export function TasksView() {
   const resetTaskForm = () => {
     setEditingTask(null);
     setSelectedTaskGroupId("");
+    setFormBaseInstructionId("");
+    setFormBaseTagFilter("");
     setFormTitle("");
     setFormDescription("");
     setFormBusinessName("");
@@ -216,6 +246,8 @@ export function TasksView() {
   const openEditModal = (task: Task) => {
     setEditingTask(task);
     setSelectedTaskGroupId(task.taskGroupId ?? "");
+    setFormBaseInstructionId(task.baseInstructionId ?? "");
+    setFormBaseTagFilter("");
     setFormTitle(task.title);
     setFormDescription(task.description ?? "");
     setFormBusinessName(task.businessName ?? "");
@@ -264,6 +296,13 @@ export function TasksView() {
         regionFilter === "ALL" || task.regionId === regionFilter;
       const matchTaskGroup =
         taskGroupFilter === "ALL" || task.taskGroupId === taskGroupFilter;
+      const matchInstructionTag =
+        instructionTagFilter === "ALL" ||
+        Boolean(
+          task.baseInstruction?.tags?.some(
+            (entry) => entry.tag.id === instructionTagFilter,
+          ),
+        );
 
       let matchResult = true;
       if (resultFilter === "PENDING") {
@@ -277,6 +316,12 @@ export function TasksView() {
         !query ||
         task.title.toLowerCase().includes(query) ||
         (task.description && task.description.toLowerCase().includes(query)) ||
+        (task.baseInstruction &&
+          (task.baseInstruction.name.toLowerCase().includes(query) ||
+            task.baseInstruction.content.toLowerCase().includes(query) ||
+            task.baseInstruction.tags.some((t) =>
+              t.tag.name.toLowerCase().includes(query),
+            ))) ||
         (task.businessName &&
           task.businessName.toLowerCase().includes(query)) ||
         (task.contactPhone &&
@@ -299,12 +344,14 @@ export function TasksView() {
         matchLanguage &&
         matchRegion &&
         matchTaskGroup &&
+        matchInstructionTag &&
         matchResult &&
         matchSearch
       );
     });
   }, [
     bTypeFilter,
+    instructionTagFilter,
     languageFilter,
     priorityFilter,
     regionFilter,
@@ -314,6 +361,28 @@ export function TasksView() {
     taskGroupFilter,
     tasks,
   ]);
+
+  const filteredModalBaseInstructions = useMemo(() => {
+    if (!formBaseTagFilter) return baseInstructions;
+    return baseInstructions.filter((item) =>
+      item.tags.some((t) => t.id === formBaseTagFilter),
+    );
+  }, [baseInstructions, formBaseTagFilter]);
+
+  const selectedBaseInstruction = useMemo(() => {
+    if (!formBaseInstructionId) return null;
+    return (
+      baseInstructions.find((item) => item.id === formBaseInstructionId) ??
+      (editingTask?.baseInstruction?.id === formBaseInstructionId
+        ? {
+            id: editingTask.baseInstruction.id,
+            name: editingTask.baseInstruction.name,
+            content: editingTask.baseInstruction.content,
+            tags: editingTask.baseInstruction.tags.map((t) => t.tag),
+          }
+        : null)
+    );
+  }, [baseInstructions, editingTask, formBaseInstructionId]);
 
   return (
     <div className="space-y-6">
@@ -393,6 +462,20 @@ export function TasksView() {
             </>
           ) : null}
 
+          {canManageBaseInstructions ? (
+            <button
+              type="button"
+              onClick={() => {
+                setError(null);
+                setBaseInstructionsOpen(true);
+              }}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-cyan-500/30 bg-cyan-500/10 px-3 py-2 text-xs font-medium text-cyan-300 hover:bg-cyan-500/20 transition"
+            >
+              <BookOpen className="h-3.5 w-3.5 text-cyan-400" />
+              Base Instructions
+            </button>
+          ) : null}
+
           {canCreateTask ? (
             <button
               type="button"
@@ -410,7 +493,7 @@ export function TasksView() {
       </div>
 
       {/* Filter Bar */}
-      <div className="grid gap-2.5 rounded-2xl border border-slate-800/80 bg-[#131B2E]/80 p-3.5 backdrop-blur-xl sm:grid-cols-2 md:grid-cols-4 lg:grid-cols-8">
+      <div className="grid gap-2.5 rounded-2xl border border-slate-800/80 bg-[#131B2E]/80 p-3.5 backdrop-blur-xl sm:grid-cols-2 md:grid-cols-4 lg:grid-cols-9">
         {/* Search */}
         <div className="relative sm:col-span-2 md:col-span-2 lg:col-span-1">
           <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3 text-slate-500">
@@ -524,6 +607,20 @@ export function TasksView() {
           <option value="PASS">Result: PASS</option>
           <option value="FAIL">Result: FAIL</option>
         </select>
+
+        {/* Instruction Tag Filter */}
+        <select
+          value={instructionTagFilter}
+          onChange={(e) => setInstructionTagFilter(e.target.value)}
+          className="rounded-xl border border-slate-700 bg-slate-800/90 px-2.5 py-2 text-xs text-white outline-none focus:border-cyan-400"
+        >
+          <option value="ALL">All Instruction Tags</option>
+          {instructionTags.map((tag) => (
+            <option key={tag.id} value={tag.id}>
+              Tag: {tag.name}
+            </option>
+          ))}
+        </select>
       </div>
 
       {/* Main Table */}
@@ -617,10 +714,37 @@ export function TasksView() {
                           ) : null}
                         </div>
                       ) : null}
+                      {task.baseInstruction ? (
+                        <div className="mt-1.5 flex flex-wrap items-center gap-1">
+                          <span className="inline-flex items-center gap-1 rounded-md border border-cyan-500/30 bg-cyan-500/10 px-1.5 py-0.5 text-[10px] font-medium text-cyan-300">
+                            <BookOpen className="h-3 w-3" />
+                            Base: {task.baseInstruction.name}
+                          </span>
+                          {task.baseInstruction.tags.map((entry) => (
+                            <span
+                              key={entry.tag.id}
+                              className="inline-flex items-center gap-0.5 rounded-full border border-teal-500/20 bg-teal-500/10 px-1.5 py-0.5 text-[10px] text-teal-300"
+                            >
+                              <Tag className="h-2.5 w-2.5" />
+                              {entry.tag.name}
+                            </span>
+                          ))}
+                        </div>
+                      ) : null}
                       {task.description ? (
                         <p className="mt-1.5 max-w-xs text-xs text-slate-400 line-clamp-2">
                           {task.description}
                         </p>
+                      ) : null}
+                      {task.baseInstruction || task.description ? (
+                        <button
+                          type="button"
+                          onClick={() => setInstructionsTask(task)}
+                          className="mt-1 inline-flex items-center gap-1 text-[11px] text-cyan-400 hover:text-cyan-300 underline underline-offset-2"
+                        >
+                          <BookOpen className="h-3 w-3" />
+                          View Instructions
+                        </button>
                       ) : null}
                     </td>
 
@@ -858,6 +982,7 @@ export function TasksView() {
                 languageId: formLanguageId || null,
                 regionId: formRegionId || null,
                 taskGroupId: selectedTaskGroupId || null,
+                baseInstructionId: formBaseInstructionId || null,
                 contactPhone: formContactPhone.trim() || null,
                 contactEmail: formContactEmail.trim() || null,
                 contactDetail: formContactDetail.trim() || null,
@@ -1146,15 +1271,105 @@ export function TasksView() {
               />
             </div>
 
+            {/* Layer 1: Base Instruction (Admin-managed, read-only to creators) */}
+            {canViewBaseInstructions ? (
+              <div className="space-y-2.5 rounded-xl border border-cyan-500/30 bg-cyan-500/5 p-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label className="text-xs font-semibold uppercase tracking-wider text-cyan-300 flex items-center gap-1.5">
+                    <BookOpen className="h-3.5 w-3.5" />
+                    Layer 1: Base Instruction (Optional)
+                  </label>
+                  <span className="inline-flex items-center gap-1 text-[10px] font-medium text-slate-400">
+                    <Lock className="h-3 w-3 text-cyan-400" />
+                    Read-only template
+                  </span>
+                </div>
+
+                <div className="grid gap-2 sm:grid-cols-2">
+                  <select
+                    value={formBaseTagFilter}
+                    onChange={(e) => setFormBaseTagFilter(e.target.value)}
+                    className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-2 text-xs text-white outline-none focus:border-cyan-400"
+                  >
+                    <option value="">Filter by Tag: All Tags</option>
+                    {instructionTags.map((tag) => (
+                      <option key={tag.id} value={tag.id}>
+                        Tag: {tag.name}
+                      </option>
+                    ))}
+                  </select>
+
+                  <select
+                    value={formBaseInstructionId}
+                    onChange={(e) => setFormBaseInstructionId(e.target.value)}
+                    className="rounded-lg border border-cyan-500/40 bg-slate-900 px-2.5 py-2 text-xs text-white outline-none focus:border-cyan-400"
+                  >
+                    <option value="">-- No Base Instruction --</option>
+                    {editingTask?.baseInstruction &&
+                    !filteredModalBaseInstructions.some(
+                      (item) => item.id === editingTask.baseInstructionId,
+                    ) ? (
+                      <option value={editingTask.baseInstruction.id}>
+                        {editingTask.baseInstruction.name} (Current)
+                      </option>
+                    ) : null}
+                    {filteredModalBaseInstructions.map((item) => (
+                      <option key={item.id} value={item.id}>
+                        {item.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {selectedBaseInstruction ? (
+                  <div className="rounded-lg border border-cyan-500/20 bg-slate-950/70 p-3 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-white">
+                        {selectedBaseInstruction.name}
+                      </span>
+                      {selectedBaseInstruction.tags.length > 0 ? (
+                        <div className="flex flex-wrap gap-1">
+                          {selectedBaseInstruction.tags.map((tag) => (
+                            <span
+                              key={tag.id}
+                              className="inline-flex items-center gap-0.5 rounded-full border border-teal-500/30 bg-teal-500/10 px-2 py-0.5 text-[10px] text-teal-300"
+                            >
+                              <Tag className="h-2.5 w-2.5" />
+                              {tag.name}
+                            </span>
+                          ))}
+                        </div>
+                      ) : null}
+                    </div>
+                    <p className="max-h-36 overflow-y-auto whitespace-pre-wrap text-xs leading-relaxed text-slate-300">
+                      {selectedBaseInstruction.content}
+                    </p>
+                  </div>
+                ) : (
+                  <p className="text-[11px] text-slate-400">
+                    Choose an admin-created base instruction so you only need to
+                    write task-specific additions below.
+                  </p>
+                )}
+              </div>
+            ) : null}
+
+            {/* Layer 2: Task-Specific Instructions */}
             <div>
               <label className="block text-xs font-medium uppercase tracking-wider text-slate-300">
-                Instructions / Description
+                {selectedBaseInstruction
+                  ? "Layer 2: Task-Specific Instructions (Editable)"
+                  : "Instructions / Description"}
               </label>
               <textarea
                 value={formDescription}
                 onChange={(e) => setFormDescription(e.target.value)}
                 rows={3}
-                placeholder="Specific guidance for the assigned employee..."
+                placeholder={
+                  selectedBaseInstruction
+                    ? "Add only task-specific notes or overrides on top of the Base Instruction..."
+                    : "Specific guidance for the assigned employee..."
+                }
                 className={inputClass}
               />
             </div>
@@ -2017,16 +2232,41 @@ export function TasksView() {
               }
             }}
           >
-            {/* Task summary */}
-            <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-3.5 text-xs text-slate-300 space-y-1">
-              <p className="font-semibold text-white">
-                {logCallTask.businessName || logCallTask.title}
-              </p>
-              {logCallTask.contactPhone ? (
-                <p>Phone: {logCallTask.contactPhone}</p>
+            {/* Task summary & 2-layer instructions */}
+            <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-3.5 text-xs text-slate-300 space-y-2">
+              <div className="space-y-1">
+                <p className="font-semibold text-white">
+                  {logCallTask.businessName || logCallTask.title}
+                </p>
+                {logCallTask.contactPhone ? (
+                  <p>Phone: {logCallTask.contactPhone}</p>
+                ) : null}
+                {logCallTask.contactEmail ? (
+                  <p>Email: {logCallTask.contactEmail}</p>
+                ) : null}
+              </div>
+
+              {logCallTask.baseInstruction ? (
+                <div className="rounded-lg border border-cyan-500/20 bg-cyan-500/5 p-2.5 space-y-1">
+                  <p className="text-[10px] font-semibold uppercase tracking-wider text-cyan-300 flex items-center gap-1">
+                    <BookOpen className="h-3 w-3" />
+                    Base Instruction: {logCallTask.baseInstruction.name}
+                  </p>
+                  <p className="max-h-28 overflow-y-auto whitespace-pre-wrap text-slate-300">
+                    {logCallTask.baseInstruction.content}
+                  </p>
+                </div>
               ) : null}
-              {logCallTask.contactEmail ? (
-                <p>Email: {logCallTask.contactEmail}</p>
+
+              {logCallTask.description ? (
+                <div className="rounded-lg border border-slate-800 bg-slate-950/60 p-2.5 space-y-1">
+                  <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                    Task-Specific Instructions
+                  </p>
+                  <p className="max-h-28 overflow-y-auto whitespace-pre-wrap text-slate-200">
+                    {logCallTask.description}
+                  </p>
+                </div>
               ) : null}
             </div>
 
@@ -2268,6 +2508,84 @@ export function TasksView() {
             <button
               type="button"
               onClick={() => setDetailTask(null)}
+              className="w-full rounded-xl bg-slate-800 py-2.5 text-sm font-semibold text-slate-200 hover:bg-slate-700 transition"
+            >
+              Close
+            </button>
+          </div>
+        </Modal>
+      ) : null}
+
+      {/* 6. Modal: Manage Base Instructions & Tags (Admin) */}
+      {baseInstructionsOpen && canManageBaseInstructions ? (
+        <BaseInstructionsModal onClose={() => setBaseInstructionsOpen(false)} />
+      ) : null}
+
+      {/* 7. Modal: View 2-Layer Task Instructions */}
+      {instructionsTask ? (
+        <Modal
+          title={`Instructions: ${instructionsTask.title}`}
+          onClose={() => setInstructionsTask(null)}
+        >
+          <div className="space-y-4">
+            {/* Layer 1: Base Instruction */}
+            <div className="rounded-xl border border-cyan-500/30 bg-cyan-500/5 p-3.5 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-semibold uppercase tracking-wider text-cyan-300 flex items-center gap-1.5">
+                  <BookOpen className="h-3.5 w-3.5" />
+                  Layer 1: Base Instruction
+                </span>
+                {instructionsTask.baseInstruction ? (
+                  <span className="inline-flex items-center gap-1 text-[10px] text-slate-400">
+                    <Lock className="h-3 w-3 text-cyan-400" />
+                    Admin Managed
+                  </span>
+                ) : null}
+              </div>
+
+              {instructionsTask.baseInstruction ? (
+                <>
+                  <p className="text-sm font-semibold text-white">
+                    {instructionsTask.baseInstruction.name}
+                  </p>
+                  {instructionsTask.baseInstruction.tags.length > 0 ? (
+                    <div className="flex flex-wrap gap-1.5">
+                      {instructionsTask.baseInstruction.tags.map((entry) => (
+                        <span
+                          key={entry.tag.id}
+                          className="inline-flex items-center gap-1 rounded-full border border-teal-500/30 bg-teal-500/10 px-2 py-0.5 text-[10px] text-teal-300"
+                        >
+                          <Tag className="h-2.5 w-2.5" />
+                          {entry.tag.name}
+                        </span>
+                      ))}
+                    </div>
+                  ) : null}
+                  <p className="whitespace-pre-wrap text-sm leading-relaxed text-slate-200">
+                    {instructionsTask.baseInstruction.content}
+                  </p>
+                </>
+              ) : (
+                <p className="text-xs text-slate-400">
+                  No base instruction attached to this task.
+                </p>
+              )}
+            </div>
+
+            {/* Layer 2: Task-Specific Instructions */}
+            <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-3.5 space-y-2">
+              <span className="block text-xs font-semibold uppercase tracking-wider text-slate-300">
+                Layer 2: Task-Specific Instructions
+              </span>
+              <p className="whitespace-pre-wrap text-sm leading-relaxed text-slate-200">
+                {instructionsTask.description ||
+                  "No additional task-specific instructions provided."}
+              </p>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setInstructionsTask(null)}
               className="w-full rounded-xl bg-slate-800 py-2.5 text-sm font-semibold text-slate-200 hover:bg-slate-700 transition"
             >
               Close

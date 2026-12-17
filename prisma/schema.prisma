@@ -162,6 +162,9 @@ model Task {
   taskGroupId    String?
   taskGroup      TaskGroup?    @relation(fields: [taskGroupId], references: [id], onDelete: SetNull)
 
+  baseInstructionId String?
+  baseInstruction   BaseInstruction? @relation(fields: [baseInstructionId], references: [id], onDelete: SetNull)
+
   businessName   String?
   businessTypeId String?
   businessType   BusinessType? @relation(fields: [businessTypeId], references: [id], onDelete: SetNull)
@@ -193,6 +196,7 @@ model Task {
   @@index([assignedToId])
   @@index([status])
   @@index([taskGroupId])
+  @@index([baseInstructionId])
   @@index([businessTypeId])
   @@index([languageId])
   @@index([regionId])
@@ -305,4 +309,35 @@ model ArticleRelation {
 
   @@id([articleId, relatedId])
   @@index([relatedId])
+}
+
+model InstructionTag {
+  id        String   @id @default(uuid())
+  name      String   @unique
+  slug      String   @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  baseInstructions BaseInstructionTag[]
+}
+
+model BaseInstruction {
+  id        String   @id @default(uuid())
+  name      String   @unique
+  content   String   @db.Text
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tags  BaseInstructionTag[]
+  tasks Task[]
+}
+
+model BaseInstructionTag {
+  baseInstructionId String
+  tagId             String
+  baseInstruction   BaseInstruction @relation(fields: [baseInstructionId], references: [id], onDelete: Cascade)
+  tag               InstructionTag  @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@id([baseInstructionId, tagId])
+  @@index([tagId])
 }

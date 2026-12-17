@@ -40,6 +40,7 @@ export const TaskController = {
         languageId?: string | null;
         regionId?: string | null;
         taskGroupId?: string | null;
+        baseInstructionId?: string | null;
         contactDetail?: string | null;
         contactPhone?: string | null;
         contactEmail?: string | null;
@@ -57,6 +58,7 @@ export const TaskController = {
         languageId: body.languageId,
         regionId: body.regionId,
         taskGroupId: body.taskGroupId,
+        baseInstructionId: body.baseInstructionId,
         contactDetail: body.contactDetail,
         contactPhone: body.contactPhone,
         contactEmail: body.contactEmail,
@@ -84,6 +86,7 @@ export const TaskController = {
         languageId?: string | null;
         regionId?: string | null;
         taskGroupId?: string | null;
+        baseInstructionId?: string | null;
         contactDetail?: string | null;
         contactPhone?: string | null;
         contactEmail?: string | null;

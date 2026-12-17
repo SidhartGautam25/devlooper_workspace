@@ -6,6 +6,7 @@ import type {
 import { BadRequestError, ForbiddenError, NotFoundError } from "@/lib/errors";
 import { assertPermission, hasPermission } from "@/lib/rbac/permissions";
 import { PERMISSIONS } from "@/lib/rbac/roles.config";
+import { BaseInstructionRepository } from "@/lib/repositories/BaseInstructionRepository";
 import { BusinessTypeRepository } from "@/lib/repositories/BusinessTypeRepository";
 import { LanguageRepository } from "@/lib/repositories/LanguageRepository";
 import { RegionRepository } from "@/lib/repositories/RegionRepository";
@@ -72,6 +73,7 @@ export const TaskService = {
       languageId?: string | null;
       regionId?: string | null;
       taskGroupId?: string | null;
+      baseInstructionId?: string | null;
       contactDetail?: string | null;
       contactPhone?: string | null;
       contactEmail?: string | null;
@@ -139,6 +141,14 @@ export const TaskService = {
       }
     }
 
+    const baseInstructionId = data.baseInstructionId?.trim() || null;
+    if (baseInstructionId) {
+      const bi = await BaseInstructionRepository.findById(baseInstructionId);
+      if (!bi) {
+        throw new BadRequestError("Selected base instruction does not exist");
+      }
+    }
+
     const creatorName = await resolveCreatorName(currentUser);
 
     return TaskRepository.create({
@@ -165,6 +175,9 @@ export const TaskService = {
       ...(languageId ? { language: { connect: { id: languageId } } } : {}),
       ...(regionId ? { region: { connect: { id: regionId } } } : {}),
       ...(taskGroupId ? { taskGroup: { connect: { id: taskGroupId } } } : {}),
+      ...(baseInstructionId
+        ? { baseInstruction: { connect: { id: baseInstructionId } } }
+        : {}),
     });
   },
 
@@ -183,6 +196,7 @@ export const TaskService = {
       languageId?: string | null;
       regionId?: string | null;
       taskGroupId?: string | null;
+      baseInstructionId?: string | null;
       contactDetail?: string | null;
       contactPhone?: string | null;
       contactEmail?: string | null;
@@ -233,6 +247,7 @@ export const TaskService = {
       data.languageId !== undefined ||
       data.regionId !== undefined ||
       data.taskGroupId !== undefined ||
+      data.baseInstructionId !== undefined ||
       data.priority !== undefined ||
       data.dueDate !== undefined ||
       data.contactDetail !== undefined ||
@@ -346,6 +361,20 @@ export const TaskService = {
       }
     }
 
+    let baseInstructionUpdate = undefined;
+    if (data.baseInstructionId !== undefined) {
+      const newBiId = data.baseInstructionId?.trim() || null;
+      if (newBiId) {
+        const bi = await BaseInstructionRepository.findById(newBiId);
+        if (!bi) {
+          throw new BadRequestError("Selected base instruction does not exist");
+        }
+        baseInstructionUpdate = { connect: { id: newBiId } };
+      } else {
+        baseInstructionUpdate = { disconnect: true };
+      }
+    }
+
     return TaskRepository.update(taskId, {
       ...(data.title !== undefined ? { title: data.title.trim() } : {}),
       ...(data.description !== undefined
@@ -380,6 +409,9 @@ export const TaskService = {
       ...(languageUpdate ? { language: languageUpdate } : {}),
       ...(regionUpdate ? { region: regionUpdate } : {}),
       ...(taskGroupUpdate ? { taskGroup: taskGroupUpdate } : {}),
+      ...(baseInstructionUpdate
+        ? { baseInstruction: baseInstructionUpdate }
+        : {}),
     });
   },
 

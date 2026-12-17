@@ -53,6 +53,29 @@ export type EmployeeRole = {
   };
 };
 
+export type InstructionTag = {
+  id: string;
+  name: string;
+  slug: string;
+  createdAt?: string;
+  updatedAt?: string;
+  _count?: {
+    baseInstructions: number;
+  };
+};
+
+export type BaseInstruction = {
+  id: string;
+  name: string;
+  content: string;
+  createdAt: string;
+  updatedAt: string;
+  tags: Array<{ id: string; name: string; slug: string }>;
+  _count?: {
+    tasks: number;
+  };
+};
+
 export type Employee = {
   id: string;
   employeeId?: string | null;
@@ -115,6 +138,15 @@ export type Task = {
   dueDate: string | null;
   taskGroupId?: string | null;
   taskGroup?: { id: string; name: string } | null;
+  baseInstructionId?: string | null;
+  baseInstruction?: {
+    id: string;
+    name: string;
+    content: string;
+    tags: Array<{
+      tag: { id: string; name: string; slug: string };
+    }>;
+  } | null;
   businessName: string | null;
   businessTypeId: string | null;
   businessType: { id: string; name: string } | null;

@@ -39,6 +39,7 @@ export function useCreateTask() {
       languageId?: string | null;
       regionId?: string | null;
       taskGroupId?: string | null;
+      baseInstructionId?: string | null;
       contactDetail?: string | null;
       contactPhone?: string | null;
       contactEmail?: string | null;
@@ -53,6 +54,7 @@ export function useCreateTask() {
       void queryClient.invalidateQueries({ queryKey: ["tasks"] });
       void queryClient.invalidateQueries({ queryKey: ["stats"] });
       void queryClient.invalidateQueries({ queryKey: ["employees"] });
+      void queryClient.invalidateQueries({ queryKey: ["base-instructions"] });
     },
   });
 }
@@ -76,6 +78,7 @@ export function useUpdateTask() {
       languageId?: string | null;
       regionId?: string | null;
       taskGroupId?: string | null;
+      baseInstructionId?: string | null;
       contactDetail?: string | null;
       contactPhone?: string | null;
       contactEmail?: string | null;
@@ -91,6 +94,7 @@ export function useUpdateTask() {
       void queryClient.invalidateQueries({ queryKey: ["tasks"] });
       void queryClient.invalidateQueries({ queryKey: ["stats"] });
       void queryClient.invalidateQueries({ queryKey: ["employees"] });
+      void queryClient.invalidateQueries({ queryKey: ["base-instructions"] });
     },
   });
 }
@@ -121,6 +125,7 @@ export function useDeleteTask() {
       void queryClient.invalidateQueries({ queryKey: ["tasks"] });
       void queryClient.invalidateQueries({ queryKey: ["stats"] });
       void queryClient.invalidateQueries({ queryKey: ["employees"] });
+      void queryClient.invalidateQueries({ queryKey: ["base-instructions"] });
     },
   });
 }

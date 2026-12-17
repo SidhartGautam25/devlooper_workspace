@@ -20,6 +20,23 @@ const taskInclude = {
   taskGroup: {
     select: { id: true, name: true },
   },
+  baseInstruction: {
+    select: {
+      id: true,
+      name: true,
+      content: true,
+      tags: {
+        select: {
+          tag: {
+            select: { id: true, name: true, slug: true },
+          },
+        },
+        orderBy: {
+          tag: { name: "asc" },
+        },
+      },
+    },
+  },
 } satisfies Prisma.TaskInclude;
 
 export const TaskRepository = {
