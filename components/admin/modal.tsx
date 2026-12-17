@@ -28,8 +28,8 @@ export function Modal({
         aria-label="Close modal"
         onClick={onClose}
       />
-      <div className="relative z-10 w-full max-w-lg rounded-2xl border border-slate-700 bg-slate-900 p-6 shadow-2xl">
-        <div className="mb-4 flex items-start justify-between gap-4">
+      <div className="relative z-10 flex max-h-[90vh] w-full max-w-lg flex-col rounded-2xl border border-slate-700 bg-slate-900 shadow-2xl">
+        <div className="flex shrink-0 items-start justify-between gap-4 border-b border-slate-800 px-6 py-4">
           <h2 className="text-lg font-semibold text-white">{title}</h2>
           <button
             type="button"
@@ -39,7 +39,7 @@ export function Modal({
             Close
           </button>
         </div>
-        {children}
+        <div className="flex-1 overflow-y-auto p-6">{children}</div>
       </div>
     </div>
   );

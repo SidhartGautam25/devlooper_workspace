@@ -62,6 +62,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           email: user.email,
           name: user.name,
           role: user.role,
+          roleKey: user.roleKey ?? null,
           employeeId: employeeId ?? user.id,
         };
       },
@@ -72,31 +73,43 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       if (user) {
         token.id = user.id;
         token.role = user.role;
+        token.roleKey = user.roleKey ?? null;
         token.name = user.name;
         token.employeeId = user.employeeId;
-      } else if (
-        !token.employeeId &&
-        token.role === Role.EMPLOYEE &&
-        (token.id || token.sub)
-      ) {
-        const userId = String(token.id || token.sub);
-        try {
-          const dbUser = await prisma.user.findUnique({
-            where: { id: userId },
-            select: { employeeId: true },
-          });
-          if (dbUser?.employeeId) {
-            token.employeeId = dbUser.employeeId;
-          } else {
-            const newId = randomUUID();
-            await prisma.user.update({
+      } else {
+        const userId = String(token.id || token.sub || "");
+        if (userId) {
+          try {
+            const dbUser = await prisma.user.findUnique({
               where: { id: userId },
-              data: { employeeId: newId },
+              select: {
+                role: true,
+                roleKey: true,
+                name: true,
+                isActive: true,
+                employeeId: true,
+              },
             });
-            token.employeeId = newId;
+
+            if (dbUser && dbUser.isActive) {
+              token.role = dbUser.role;
+              token.roleKey = dbUser.roleKey ?? null;
+              token.name = dbUser.name;
+
+              if (dbUser.employeeId) {
+                token.employeeId = dbUser.employeeId;
+              } else if (dbUser.role === Role.EMPLOYEE) {
+                const newId = randomUUID();
+                await prisma.user.update({
+                  where: { id: userId },
+                  data: { employeeId: newId },
+                });
+                token.employeeId = newId;
+              }
+            }
+          } catch {
+            // Keep existing token claims if database is temporarily unreachable
           }
-        } catch {
-          token.employeeId = userId;
         }
       }
       return token;
@@ -111,6 +124,8 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           token.role === "USER"
             ? token.role
             : Role.USER;
+        session.user.roleKey =
+          typeof token.roleKey === "string" ? token.roleKey : null;
         if (typeof token.name === "string") {
           session.user.name = token.name;
         }

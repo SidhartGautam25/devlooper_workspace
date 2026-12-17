@@ -3,10 +3,11 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiFetch, type Lead, type LeadStatus } from "@/lib/api/client";
 
-export function useLeads() {
+export function useLeads(enabled = true) {
   return useQuery({
     queryKey: ["leads"],
     queryFn: () => apiFetch<Lead[]>("/api/leads"),
+    enabled,
   });
 }
 

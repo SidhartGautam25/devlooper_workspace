@@ -3,10 +3,10 @@ import { prisma } from "@/lib/db";
 
 const taskInclude = {
   assignedTo: {
-    select: { id: true, name: true, email: true, role: true },
+    select: { id: true, name: true, email: true, role: true, roleKey: true },
   },
   createdBy: {
-    select: { id: true, name: true, email: true, role: true },
+    select: { id: true, name: true, email: true, role: true, roleKey: true },
   },
   businessType: {
     select: { id: true, name: true },
@@ -19,6 +19,23 @@ const taskInclude = {
   },
   taskGroup: {
     select: { id: true, name: true },
+  },
+  baseInstruction: {
+    select: {
+      id: true,
+      name: true,
+      content: true,
+      tags: {
+        select: {
+          tag: {
+            select: { id: true, name: true, slug: true },
+          },
+        },
+        orderBy: {
+          tag: { name: "asc" },
+        },
+      },
+    },
   },
 } satisfies Prisma.TaskInclude;
 
@@ -33,6 +50,24 @@ export const TaskRepository = {
   listByAssignee(employeeId: string) {
     return prisma.task.findMany({
       where: { assignedToId: employeeId },
+      include: taskInclude,
+      orderBy: [{ createdAt: "desc" }],
+    });
+  },
+
+  listByCreator(creatorId: string) {
+    return prisma.task.findMany({
+      where: { createdById: creatorId },
+      include: taskInclude,
+      orderBy: [{ createdAt: "desc" }],
+    });
+  },
+
+  listByCreatorOrAssignee(userId: string) {
+    return prisma.task.findMany({
+      where: {
+        OR: [{ createdById: userId }, { assignedToId: userId }],
+      },
       include: taskInclude,
       orderBy: [{ createdAt: "desc" }],
     });

@@ -3,6 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   apiFetch,
+  type AssignableCaller,
   type Task,
   type TaskPriority,
   type TaskResult,
@@ -13,6 +14,14 @@ export function useTasks() {
   return useQuery({
     queryKey: ["tasks"],
     queryFn: () => apiFetch<Task[]>("/api/tasks"),
+  });
+}
+
+export function useAssignableCallers(enabled = true) {
+  return useQuery({
+    queryKey: ["assignable-callers"],
+    queryFn: () => apiFetch<AssignableCaller[]>("/api/tasks/assignees"),
+    enabled,
   });
 }
 
@@ -30,9 +39,12 @@ export function useCreateTask() {
       languageId?: string | null;
       regionId?: string | null;
       taskGroupId?: string | null;
+      baseInstructionId?: string | null;
       contactDetail?: string | null;
       contactPhone?: string | null;
       contactEmail?: string | null;
+      callDuration?: string | null;
+      callDetail?: string | null;
     }) =>
       apiFetch<Task>("/api/tasks", {
         method: "POST",
@@ -42,6 +54,7 @@ export function useCreateTask() {
       void queryClient.invalidateQueries({ queryKey: ["tasks"] });
       void queryClient.invalidateQueries({ queryKey: ["stats"] });
       void queryClient.invalidateQueries({ queryKey: ["employees"] });
+      void queryClient.invalidateQueries({ queryKey: ["base-instructions"] });
     },
   });
 }
@@ -65,6 +78,7 @@ export function useUpdateTask() {
       languageId?: string | null;
       regionId?: string | null;
       taskGroupId?: string | null;
+      baseInstructionId?: string | null;
       contactDetail?: string | null;
       contactPhone?: string | null;
       contactEmail?: string | null;
@@ -80,6 +94,7 @@ export function useUpdateTask() {
       void queryClient.invalidateQueries({ queryKey: ["tasks"] });
       void queryClient.invalidateQueries({ queryKey: ["stats"] });
       void queryClient.invalidateQueries({ queryKey: ["employees"] });
+      void queryClient.invalidateQueries({ queryKey: ["base-instructions"] });
     },
   });
 }
@@ -110,6 +125,7 @@ export function useDeleteTask() {
       void queryClient.invalidateQueries({ queryKey: ["tasks"] });
       void queryClient.invalidateQueries({ queryKey: ["stats"] });
       void queryClient.invalidateQueries({ queryKey: ["employees"] });
+      void queryClient.invalidateQueries({ queryKey: ["base-instructions"] });
     },
   });
 }

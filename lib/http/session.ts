@@ -11,6 +11,7 @@ export function requireCurrentUser(session: Session | null): CurrentUser {
   return {
     id: user.id,
     role: user.role,
+    roleKey: user.roleKey ?? null,
     name: user.name,
     email: user.email,
   };

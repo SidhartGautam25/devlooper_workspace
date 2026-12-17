@@ -1,5 +1,7 @@
 import type { Prisma, Role } from "@prisma/client";
 import { prisma } from "@/lib/db";
+import { roleHasPermission } from "@/lib/rbac/permissions";
+import { getRoleKeysWithPermission, PERMISSIONS } from "@/lib/rbac/roles.config";
 
 export const UserRepository = {
   findByEmail(email: string) {
@@ -19,6 +21,8 @@ export const UserRepository = {
         name: true,
         email: true,
         phone: true,
+        role: true,
+        roleKey: true,
         isActive: true,
         languageId: true,
         language: {
@@ -36,6 +40,7 @@ export const UserRepository = {
         _count: {
           select: {
             assignedTasks: true,
+            createdTasks: true,
             assignedLeads: true,
           },
         },
@@ -51,6 +56,48 @@ export const UserRepository = {
         id: true,
         name: true,
         email: true,
+        roleKey: true,
+        isActive: true,
+      },
+      orderBy: { name: "asc" },
+    });
+  },
+
+  listAssignableCallers() {
+    const eligibleRoleKeys = getRoleKeysWithPermission(
+      PERMISSIONS.TASKS_BE_ASSIGNED,
+    );
+    const includeSuperuser = roleHasPermission(
+      "SUPERUSER",
+      PERMISSIONS.TASKS_BE_ASSIGNED,
+    );
+
+    const orFilters: Prisma.UserWhereInput[] = [];
+    if (eligibleRoleKeys.length > 0) {
+      orFilters.push({
+        role: "EMPLOYEE",
+        roleKey: { in: eligibleRoleKeys },
+      });
+    }
+    if (includeSuperuser) {
+      orFilters.push({ role: "SUPERUSER" });
+    }
+
+    if (orFilters.length === 0) {
+      return Promise.resolve([]);
+    }
+
+    return prisma.user.findMany({
+      where: {
+        isActive: true,
+        OR: orFilters,
+      },
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        role: true,
+        roleKey: true,
         isActive: true,
       },
       orderBy: { name: "asc" },

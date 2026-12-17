@@ -14,31 +14,47 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import {
+  getRoleDefinition,
+  hasAnyPermission,
+} from "@/lib/rbac/permissions";
+import { PERMISSIONS, type Permission } from "@/lib/rbac/roles.config";
+import {
   AdminUserProvider,
   useAdminUser,
   type AdminUser,
 } from "@/components/admin/admin-user-context";
 
-const nav = [
+type NavItem = {
+  href: string;
+  label: string;
+  icon: typeof LayoutDashboard;
+  exact?: boolean;
+  requiredPermissions?: readonly Permission[];
+};
+
+const nav: NavItem[] = [
   { href: "/admin", label: "Overview", icon: LayoutDashboard, exact: true },
   { href: "/admin/tasks", label: "Tasks", icon: Briefcase },
   {
     href: "/admin/leads",
     label: "Leads",
     icon: UsersRound,
-    superuserOnly: true,
+    requiredPermissions: [
+      PERMISSIONS.LEADS_VIEW_ALL,
+      PERMISSIONS.LEADS_VIEW_ASSIGNED,
+    ],
   },
   {
     href: "/admin/articles",
     label: "Articles",
     icon: Newspaper,
-    superuserOnly: true,
+    requiredPermissions: [PERMISSIONS.ARTICLES_MANAGE],
   },
   {
     href: "/admin/employees",
     label: "Employees",
     icon: Users,
-    superuserOnly: true,
+    requiredPermissions: [PERMISSIONS.EMPLOYEES_MANAGE],
   },
 ];
 
@@ -59,7 +75,12 @@ export function AdminShell({
 function AdminShellInner({ children }: { children: ReactNode }) {
   const user = useAdminUser();
   const pathname = usePathname();
-  const isSuperuser = user.role === "SUPERUSER";
+  const roleDef = getRoleDefinition(user);
+  const visibleNav = nav.filter(
+    (item) =>
+      !item.requiredPermissions ||
+      hasAnyPermission(user, item.requiredPermissions),
+  );
 
   return (
     <div className="min-h-screen bg-[#0F172A] text-slate-100">
@@ -74,9 +95,7 @@ function AdminShellInner({ children }: { children: ReactNode }) {
             </h1>
           </div>
           <nav className="flex flex-1 flex-col gap-1 p-3">
-            {nav
-              .filter((item) => !item.superuserOnly || isSuperuser)
-              .map((item) => {
+            {visibleNav.map((item) => {
                 const active = item.exact
                   ? pathname === item.href
                   : pathname.startsWith(item.href);
@@ -103,9 +122,7 @@ function AdminShellInner({ children }: { children: ReactNode }) {
         <div className="flex min-w-0 flex-1 flex-col">
           <header className="flex items-center justify-between gap-4 border-b border-slate-800 bg-[#1E293B] px-4 py-4 sm:px-6">
             <div className="flex items-center gap-2 md:hidden">
-              {nav
-                .filter((item) => !item.superuserOnly || isSuperuser)
-                .map((item) => (
+              {visibleNav.map((item) => (
                   <Link
                     key={item.href}
                     href={item.href}
@@ -119,16 +136,17 @@ function AdminShellInner({ children }: { children: ReactNode }) {
               <div className="text-right">
                 <p className="text-sm font-medium text-white">{user.name}</p>
                 <p className="text-xs text-slate-400">
-                  {isSuperuser ? (
-                    "[Superuser]"
-                  ) : (
+                  <span className="font-medium text-indigo-400">
+                    {roleDef?.label ?? user.role}
+                  </span>
+                  {user.role !== "SUPERUSER" ? (
                     <span
-                      className="font-mono text-indigo-400 font-medium select-all"
+                      className="ml-2 font-mono text-slate-400 select-all"
                       title={user.employeeId || user.id}
                     >
-                      ID: {user.employeeId || user.id}
+                      · ID: {(user.employeeId || user.id).slice(0, 8)}
                     </span>
-                  )}
+                  ) : null}
                 </p>
               </div>
               <button

@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { auth } from "@/auth";
+import { hasAnyPermission, hasPermission } from "@/lib/rbac/permissions";
+import { PERMISSIONS } from "@/lib/rbac/roles.config";
 import {
   checkRateLimit,
   createRateLimitResponse,
@@ -47,7 +49,9 @@ export async function proxy(request: NextRequest) {
   }
 
   const isLoggedIn = Boolean(session?.user?.id);
-  const role = session?.user?.role;
+  const roleSubject = session?.user
+    ? { role: session.user.role, roleKey: session.user.roleKey }
+    : null;
 
   if (pathname.startsWith("/admin/login")) {
     if (isLoggedIn) {
@@ -63,17 +67,47 @@ export async function proxy(request: NextRequest) {
       return NextResponse.redirect(loginUrl);
     }
 
-    if (pathname.startsWith("/admin/employees") && role !== "SUPERUSER") {
+    if (
+      pathname.startsWith("/admin/employees") &&
+      !hasPermission(roleSubject, PERMISSIONS.EMPLOYEES_MANAGE)
+    ) {
       return NextResponse.redirect(new URL("/admin", request.url));
     }
 
-    if (pathname.startsWith("/admin/articles") && role !== "SUPERUSER") {
+    if (
+      pathname.startsWith("/admin/articles") &&
+      !hasPermission(roleSubject, PERMISSIONS.ARTICLES_MANAGE)
+    ) {
+      return NextResponse.redirect(new URL("/admin", request.url));
+    }
+
+    if (
+      pathname.startsWith("/admin/leads") &&
+      !hasAnyPermission(roleSubject, [
+        PERMISSIONS.LEADS_VIEW_ALL,
+        PERMISSIONS.LEADS_VIEW_ASSIGNED,
+      ])
+    ) {
       return NextResponse.redirect(new URL("/admin", request.url));
     }
   }
 
+  if (pathname.startsWith("/api/employees")) {
+    if (!isLoggedIn) {
+      return NextResponse.json(
+        { success: false, error: "Unauthorized" },
+        { status: 401 },
+      );
+    }
+    if (!hasPermission(roleSubject, PERMISSIONS.EMPLOYEES_MANAGE)) {
+      return NextResponse.json(
+        { success: false, error: "Forbidden" },
+        { status: 403 },
+      );
+    }
+  }
+
   if (
-    pathname.startsWith("/api/employees") ||
     pathname.startsWith("/api/articles") ||
     pathname.startsWith("/api/tech-stacks")
   ) {
@@ -83,7 +117,7 @@ export async function proxy(request: NextRequest) {
         { status: 401 },
       );
     }
-    if (role !== "SUPERUSER") {
+    if (!hasPermission(roleSubject, PERMISSIONS.ARTICLES_MANAGE)) {
       return NextResponse.json(
         { success: false, error: "Forbidden" },
         { status: 403 },

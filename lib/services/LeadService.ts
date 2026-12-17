@@ -4,6 +4,8 @@ import {
   ForbiddenError,
   NotFoundError,
 } from "@/lib/errors";
+import { assertPermission, hasPermission } from "@/lib/rbac/permissions";
+import { PERMISSIONS } from "@/lib/rbac/roles.config";
 import { LeadRepository } from "@/lib/repositories/LeadRepository";
 import { UserRepository } from "@/lib/repositories/UserRepository";
 import { LeadNotificationService } from "@/lib/services/LeadNotificationService";
@@ -12,10 +14,10 @@ import type { LeadInquiryInput } from "@/lib/validation/lead-inquiry";
 
 export const LeadService = {
   async listLeads(currentUser: CurrentUser) {
-    if (currentUser.role === Role.SUPERUSER) {
+    if (hasPermission(currentUser, PERMISSIONS.LEADS_VIEW_ALL)) {
       return LeadRepository.listAll();
     }
-    if (currentUser.role === Role.EMPLOYEE) {
+    if (hasPermission(currentUser, PERMISSIONS.LEADS_VIEW_ASSIGNED)) {
       return LeadRepository.listByAssignee(currentUser.id);
     }
     throw new ForbiddenError("You cannot view leads");
@@ -47,9 +49,11 @@ export const LeadService = {
 
     const assignedToId = data.assignedToId ?? null;
     if (assignedToId) {
-      if (currentUser?.role !== Role.SUPERUSER) {
-        throw new ForbiddenError("Only superusers can assign leads");
-      }
+      assertPermission(
+        currentUser,
+        PERMISSIONS.LEADS_ASSIGN,
+        "Only administrators can assign leads",
+      );
       const employee = await UserRepository.findById(assignedToId);
       if (!employee || employee.role !== Role.EMPLOYEE) {
         throw new BadRequestError("Leads can only be assigned to employees");
@@ -102,9 +106,11 @@ export const LeadService = {
     leadId: string,
     employeeId: string | null,
   ) {
-    if (currentUser.role !== Role.SUPERUSER) {
-      throw new ForbiddenError("Only superusers can assign leads");
-    }
+    assertPermission(
+      currentUser,
+      PERMISSIONS.LEADS_ASSIGN,
+      "Only administrators can assign leads",
+    );
 
     const lead = await LeadRepository.findById(leadId);
     if (!lead) {
@@ -136,15 +142,14 @@ export const LeadService = {
       throw new NotFoundError("Lead not found");
     }
 
-    const isSuperuser = currentUser.role === Role.SUPERUSER;
+    const canUpdateAny = hasPermission(currentUser, PERMISSIONS.LEADS_UPDATE_ANY);
     const isAssignee = lead.assignedToId === currentUser.id;
+    const canUpdateAssigned =
+      hasPermission(currentUser, PERMISSIONS.LEADS_UPDATE_ASSIGNED) &&
+      isAssignee;
 
-    if (!isSuperuser && !isAssignee) {
-      throw new ForbiddenError("You cannot update another employee's lead");
-    }
-
-    if (!isSuperuser && currentUser.role !== Role.EMPLOYEE) {
-      throw new ForbiddenError("You cannot update this lead");
+    if (!canUpdateAny && !canUpdateAssigned) {
+      throw new ForbiddenError("You do not have permission to update this lead");
     }
 
     return LeadRepository.update(leadId, {

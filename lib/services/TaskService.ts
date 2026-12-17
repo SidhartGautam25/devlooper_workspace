@@ -1,10 +1,12 @@
-import {
-  Role,
-  type TaskPriority,
-  type TaskResult,
-  type TaskStatus,
+import type {
+  TaskPriority,
+  TaskResult,
+  TaskStatus,
 } from "@prisma/client";
 import { BadRequestError, ForbiddenError, NotFoundError } from "@/lib/errors";
+import { assertPermission, hasPermission } from "@/lib/rbac/permissions";
+import { PERMISSIONS } from "@/lib/rbac/roles.config";
+import { BaseInstructionRepository } from "@/lib/repositories/BaseInstructionRepository";
 import { BusinessTypeRepository } from "@/lib/repositories/BusinessTypeRepository";
 import { LanguageRepository } from "@/lib/repositories/LanguageRepository";
 import { RegionRepository } from "@/lib/repositories/RegionRepository";
@@ -13,12 +15,46 @@ import { TaskRepository } from "@/lib/repositories/TaskRepository";
 import { UserRepository } from "@/lib/repositories/UserRepository";
 import type { CurrentUser } from "@/lib/types";
 
+async function validateCallerAssignee(assignedToId: string) {
+  const assignee = await UserRepository.findById(assignedToId);
+  if (
+    !assignee ||
+    !assignee.isActive ||
+    !hasPermission(assignee, PERMISSIONS.TASKS_BE_ASSIGNED)
+  ) {
+    throw new BadRequestError("Tasks can only be assigned to active Callers");
+  }
+  return assignee;
+}
+
+async function resolveCreatorName(currentUser: CurrentUser): Promise<string | null> {
+  const fromSession = currentUser.name?.trim();
+  if (fromSession) return fromSession;
+  const dbUser = await UserRepository.findById(currentUser.id);
+  return dbUser?.name?.trim() || null;
+}
+
 export const TaskService = {
   async listTasks(currentUser: CurrentUser) {
-    if (currentUser.role === Role.SUPERUSER) {
+    if (hasPermission(currentUser, PERMISSIONS.TASKS_VIEW_ALL)) {
       return TaskRepository.listAll();
     }
-    if (currentUser.role === Role.EMPLOYEE) {
+    const canViewCreated = hasPermission(
+      currentUser,
+      PERMISSIONS.TASKS_VIEW_CREATED,
+    );
+    const canViewAssigned = hasPermission(
+      currentUser,
+      PERMISSIONS.TASKS_VIEW_ASSIGNED,
+    );
+
+    if (canViewCreated && canViewAssigned) {
+      return TaskRepository.listByCreatorOrAssignee(currentUser.id);
+    }
+    if (canViewCreated) {
+      return TaskRepository.listByCreator(currentUser.id);
+    }
+    if (canViewAssigned) {
       return TaskRepository.listByAssignee(currentUser.id);
     }
     throw new ForbiddenError("You cannot view tasks");
@@ -37,13 +73,25 @@ export const TaskService = {
       languageId?: string | null;
       regionId?: string | null;
       taskGroupId?: string | null;
+      baseInstructionId?: string | null;
       contactDetail?: string | null;
       contactPhone?: string | null;
       contactEmail?: string | null;
+      callDuration?: string | null;
+      callDetail?: string | null;
     },
   ) {
-    if (currentUser.role !== Role.SUPERUSER) {
-      throw new ForbiddenError("Only superusers can create tasks");
+    assertPermission(
+      currentUser,
+      PERMISSIONS.TASKS_CREATE,
+      "You do not have permission to create tasks",
+    );
+
+    if (
+      (data.callDuration !== undefined || data.callDetail !== undefined) &&
+      !hasPermission(currentUser, PERMISSIONS.TASKS_EDIT_CALL_DETAILS)
+    ) {
+      throw new ForbiddenError("You do not have permission to set call details");
     }
 
     const title = data.title?.trim();
@@ -53,10 +101,12 @@ export const TaskService = {
 
     const assignedToId = data.assignedToId?.trim() || null;
     if (assignedToId) {
-      const assignee = await UserRepository.findById(assignedToId);
-      if (!assignee || assignee.role !== Role.EMPLOYEE) {
-        throw new BadRequestError("Tasks can only be assigned to employees");
-      }
+      assertPermission(
+        currentUser,
+        PERMISSIONS.TASKS_ASSIGN,
+        "You do not have permission to assign tasks",
+      );
+      await validateCallerAssignee(assignedToId);
     }
 
     const businessTypeId = data.businessTypeId?.trim() || null;
@@ -91,6 +141,16 @@ export const TaskService = {
       }
     }
 
+    const baseInstructionId = data.baseInstructionId?.trim() || null;
+    if (baseInstructionId) {
+      const bi = await BaseInstructionRepository.findById(baseInstructionId);
+      if (!bi) {
+        throw new BadRequestError("Selected base instruction does not exist");
+      }
+    }
+
+    const creatorName = await resolveCreatorName(currentUser);
+
     return TaskRepository.create({
       title,
       description: data.description?.trim() || null,
@@ -100,10 +160,11 @@ export const TaskService = {
       contactDetail: data.contactDetail?.trim() || null,
       contactPhone: data.contactPhone?.trim() || null,
       contactEmail: data.contactEmail?.trim()?.toLowerCase() || null,
-      // During creation, call details and result must be null (provided by employee)
-      callDuration: null,
-      callDetail: null,
+      // Result and status start as null/TODO on creation; call details allowed if permitted
+      callDuration: data.callDuration?.trim() || null,
+      callDetail: data.callDetail?.trim() || null,
       result: null,
+      creatorName,
       createdBy: { connect: { id: currentUser.id } },
       ...(assignedToId
         ? { assignedTo: { connect: { id: assignedToId } } }
@@ -114,6 +175,9 @@ export const TaskService = {
       ...(languageId ? { language: { connect: { id: languageId } } } : {}),
       ...(regionId ? { region: { connect: { id: regionId } } } : {}),
       ...(taskGroupId ? { taskGroup: { connect: { id: taskGroupId } } } : {}),
+      ...(baseInstructionId
+        ? { baseInstruction: { connect: { id: baseInstructionId } } }
+        : {}),
     });
   },
 
@@ -132,6 +196,7 @@ export const TaskService = {
       languageId?: string | null;
       regionId?: string | null;
       taskGroupId?: string | null;
+      baseInstructionId?: string | null;
       contactDetail?: string | null;
       contactPhone?: string | null;
       contactEmail?: string | null;
@@ -145,58 +210,94 @@ export const TaskService = {
       throw new NotFoundError("Task not found");
     }
 
-    const isSuperuser = currentUser.role === Role.SUPERUSER;
-    const isAssignedEmployee =
-      currentUser.role === Role.EMPLOYEE &&
-      task.assignedToId === currentUser.id;
+    const canEditAny = hasPermission(currentUser, PERMISSIONS.TASKS_EDIT_ANY);
+    const canEditOwn =
+      hasPermission(currentUser, PERMISSIONS.TASKS_EDIT_OWN) &&
+      task.createdById === currentUser.id;
+    const canEditTaskDetails = canEditAny || canEditOwn;
+    const isAssignee = task.assignedToId === currentUser.id;
+    const canAssignTask =
+      hasPermission(currentUser, PERMISSIONS.TASKS_ASSIGN) &&
+      (canEditAny || task.createdById === currentUser.id);
+    const canEditCallDetails =
+      hasPermission(currentUser, PERMISSIONS.TASKS_EDIT_CALL_DETAILS) &&
+      (canEditAny || isAssignee || canEditOwn);
+    const canEditResult =
+      hasPermission(currentUser, PERMISSIONS.TASKS_EDIT_RESULT) &&
+      (canEditAny || isAssignee || canEditOwn);
+    const canEditStatus =
+      hasPermission(currentUser, PERMISSIONS.TASKS_EDIT_STATUS) &&
+      (canEditAny || isAssignee || canEditOwn);
 
-    if (!isSuperuser && !isAssignedEmployee) {
+    if (
+      !canEditTaskDetails &&
+      !canAssignTask &&
+      !canEditCallDetails &&
+      !canEditResult &&
+      !canEditStatus
+    ) {
       throw new ForbiddenError("You are not authorized to update this task");
     }
 
-    // If an assigned employee is updating:
-    // They can ONLY update callDuration, callDetail, result, and status.
-    if (!isSuperuser && isAssignedEmployee) {
-      const hasRestrictedEdits =
-        data.title !== undefined ||
-        data.assignedToId !== undefined ||
-        data.businessName !== undefined ||
-        data.businessTypeId !== undefined ||
-        data.languageId !== undefined ||
-        data.regionId !== undefined ||
-        data.taskGroupId !== undefined ||
-        data.priority !== undefined ||
-        data.dueDate !== undefined ||
-        data.contactDetail !== undefined ||
-        data.contactPhone !== undefined ||
-        data.contactEmail !== undefined;
+    const hasDetailEdits =
+      data.title !== undefined ||
+      data.description !== undefined ||
+      data.businessName !== undefined ||
+      data.businessTypeId !== undefined ||
+      data.languageId !== undefined ||
+      data.regionId !== undefined ||
+      data.taskGroupId !== undefined ||
+      data.baseInstructionId !== undefined ||
+      data.priority !== undefined ||
+      data.dueDate !== undefined ||
+      data.contactDetail !== undefined ||
+      data.contactPhone !== undefined ||
+      data.contactEmail !== undefined;
 
-      if (hasRestrictedEdits) {
-        throw new ForbiddenError(
-          "Assigned employees can only update call duration, call details, result, and status",
-        );
-      }
+    const hasAssignmentEdit = data.assignedToId !== undefined;
+    const hasCallDetailEdits =
+      data.callDuration !== undefined || data.callDetail !== undefined;
+    const hasResultEdit = data.result !== undefined;
+    const hasStatusEdit = data.status !== undefined;
 
-      return TaskRepository.update(taskId, {
-        ...(data.status !== undefined ? { status: data.status } : {}),
-        ...(data.callDuration !== undefined
-          ? { callDuration: data.callDuration?.trim() || null }
-          : {}),
-        ...(data.callDetail !== undefined
-          ? { callDetail: data.callDetail?.trim() || null }
-          : {}),
-        ...(data.result !== undefined ? { result: data.result } : {}),
-      });
+    if (hasDetailEdits && !canEditTaskDetails) {
+      throw new ForbiddenError(
+        "You do not have permission to edit task details",
+      );
     }
 
-    // Superuser can update all fields, including assigning/reassigning or unassigning
+    if (hasAssignmentEdit && !canAssignTask) {
+      throw new ForbiddenError(
+        "You do not have permission to assign or reassign this task",
+      );
+    }
+
+    if (hasCallDetailEdits && !canEditCallDetails) {
+      throw new ForbiddenError(
+        "You do not have permission to edit call details",
+      );
+    }
+
+    if (hasResultEdit && !canEditResult) {
+      throw new ForbiddenError(
+        "You do not have permission to update task result",
+      );
+    }
+
+    if (hasStatusEdit && !canEditStatus) {
+      throw new ForbiddenError("You do not have permission to update task status");
+    }
+
+    if (data.title !== undefined && !data.title.trim()) {
+      throw new BadRequestError("Title cannot be empty");
+    }
+
     let assignedToUpdate = undefined;
     if (data.assignedToId !== undefined) {
       const newAssigneeId = data.assignedToId?.trim() || null;
       if (newAssigneeId) {
-        const assignee = await UserRepository.findById(newAssigneeId);
-        if (!assignee || assignee.role !== Role.EMPLOYEE) {
-          throw new BadRequestError("Tasks can only be assigned to employees");
+        if (newAssigneeId !== task.assignedToId) {
+          await validateCallerAssignee(newAssigneeId);
         }
         assignedToUpdate = { connect: { id: newAssigneeId } };
       } else {
@@ -260,6 +361,20 @@ export const TaskService = {
       }
     }
 
+    let baseInstructionUpdate = undefined;
+    if (data.baseInstructionId !== undefined) {
+      const newBiId = data.baseInstructionId?.trim() || null;
+      if (newBiId) {
+        const bi = await BaseInstructionRepository.findById(newBiId);
+        if (!bi) {
+          throw new BadRequestError("Selected base instruction does not exist");
+        }
+        baseInstructionUpdate = { connect: { id: newBiId } };
+      } else {
+        baseInstructionUpdate = { disconnect: true };
+      }
+    }
+
     return TaskRepository.update(taskId, {
       ...(data.title !== undefined ? { title: data.title.trim() } : {}),
       ...(data.description !== undefined
@@ -294,6 +409,9 @@ export const TaskService = {
       ...(languageUpdate ? { language: languageUpdate } : {}),
       ...(regionUpdate ? { region: regionUpdate } : {}),
       ...(taskGroupUpdate ? { taskGroup: taskGroupUpdate } : {}),
+      ...(baseInstructionUpdate
+        ? { baseInstruction: baseInstructionUpdate }
+        : {}),
     });
   },
 
@@ -307,28 +425,35 @@ export const TaskService = {
       throw new NotFoundError("Task not found");
     }
 
+    const canEditAny = hasPermission(currentUser, PERMISSIONS.TASKS_EDIT_ANY);
     const isOwner = task.assignedToId === currentUser.id;
-    const isSuperuser = currentUser.role === Role.SUPERUSER;
+    const canEditStatus =
+      hasPermission(currentUser, PERMISSIONS.TASKS_EDIT_STATUS) &&
+      (canEditAny || isOwner);
 
-    if (!isSuperuser && !isOwner) {
-      throw new ForbiddenError("You cannot update another employee's task");
-    }
-
-    if (!isSuperuser && currentUser.role !== Role.EMPLOYEE) {
-      throw new ForbiddenError("You cannot update this task");
+    if (!canEditStatus) {
+      throw new ForbiddenError("You do not have permission to update task status");
     }
 
     return TaskRepository.updateStatus(taskId, newStatus);
   },
 
   async deleteTask(currentUser: CurrentUser, taskId: string) {
-    if (currentUser.role !== Role.SUPERUSER) {
-      throw new ForbiddenError("Only superusers can delete tasks");
-    }
-
     const task = await TaskRepository.findById(taskId);
     if (!task) {
       throw new NotFoundError("Task not found");
+    }
+
+    const canDeleteAny = hasPermission(
+      currentUser,
+      PERMISSIONS.TASKS_DELETE_ANY,
+    );
+    const canDeleteOwn =
+      hasPermission(currentUser, PERMISSIONS.TASKS_DELETE_OWN) &&
+      task.createdById === currentUser.id;
+
+    if (!canDeleteAny && !canDeleteOwn) {
+      throw new ForbiddenError("You are not authorized to delete this task");
     }
 
     await TaskRepository.delete(taskId);

@@ -53,12 +53,37 @@ export type EmployeeRole = {
   };
 };
 
+export type InstructionTag = {
+  id: string;
+  name: string;
+  slug: string;
+  createdAt?: string;
+  updatedAt?: string;
+  _count?: {
+    baseInstructions: number;
+  };
+};
+
+export type BaseInstruction = {
+  id: string;
+  name: string;
+  content: string;
+  createdAt: string;
+  updatedAt: string;
+  tags: Array<{ id: string; name: string; slug: string }>;
+  _count?: {
+    tasks: number;
+  };
+};
+
 export type Employee = {
   id: string;
   employeeId?: string | null;
   name: string;
   email: string;
   phone: string | null;
+  role?: Role;
+  roleKey?: string | null;
   isActive: boolean;
   languageId?: string | null;
   language?: { id: string; name: string } | null;
@@ -69,8 +94,18 @@ export type Employee = {
   createdAt: string;
   _count: {
     assignedTasks: number;
+    createdTasks?: number;
     assignedLeads: number;
   };
+};
+
+export type AssignableCaller = {
+  id: string;
+  name: string;
+  email: string;
+  role: Role;
+  roleKey?: string | null;
+  isActive: boolean;
 };
 
 export type TaskGroup = {
@@ -103,6 +138,15 @@ export type Task = {
   dueDate: string | null;
   taskGroupId?: string | null;
   taskGroup?: { id: string; name: string } | null;
+  baseInstructionId?: string | null;
+  baseInstruction?: {
+    id: string;
+    name: string;
+    content: string;
+    tags: Array<{
+      tag: { id: string; name: string; slug: string };
+    }>;
+  } | null;
   businessName: string | null;
   businessTypeId: string | null;
   businessType: { id: string; name: string } | null;
@@ -117,11 +161,24 @@ export type Task = {
   callDetail: string | null;
   result: TaskResult | null;
   createdById: string;
+  creatorName?: string | null;
   assignedToId: string | null;
   createdAt: string;
   updatedAt: string;
-  assignedTo: { id: string; name: string; email: string; role: Role } | null;
-  createdBy: { id: string; name: string; email: string; role: Role };
+  assignedTo: {
+    id: string;
+    name: string;
+    email: string;
+    role: Role;
+    roleKey?: string | null;
+  } | null;
+  createdBy: {
+    id: string;
+    name: string;
+    email: string;
+    role: Role;
+    roleKey?: string | null;
+  };
 };
 
 export type Lead = {
