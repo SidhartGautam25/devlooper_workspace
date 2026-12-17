@@ -1,11 +1,14 @@
-import type {
-  TaskPriority,
-  TaskResult,
-  TaskStatus,
+import {
+  Prisma,
+  type TaskPriority,
+  type TaskResult,
+  type TaskStatus,
 } from "@prisma/client";
 import { BadRequestError, ForbiddenError, NotFoundError } from "@/lib/errors";
 import { assertPermission, hasPermission } from "@/lib/rbac/permissions";
 import { PERMISSIONS } from "@/lib/rbac/roles.config";
+import { storageService } from "@/lib/storage/StorageService";
+import { normalizeTaskNotes, type TaskNotes } from "@/lib/tasks/notes";
 import { BaseInstructionRepository } from "@/lib/repositories/BaseInstructionRepository";
 import { BusinessTypeRepository } from "@/lib/repositories/BusinessTypeRepository";
 import { LanguageRepository } from "@/lib/repositories/LanguageRepository";
@@ -77,8 +80,7 @@ export const TaskService = {
       contactDetail?: string | null;
       contactPhone?: string | null;
       contactEmail?: string | null;
-      callDuration?: string | null;
-      callDetail?: string | null;
+      notes?: TaskNotes | null;
     },
   ) {
     assertPermission(
@@ -86,13 +88,6 @@ export const TaskService = {
       PERMISSIONS.TASKS_CREATE,
       "You do not have permission to create tasks",
     );
-
-    if (
-      (data.callDuration !== undefined || data.callDetail !== undefined) &&
-      !hasPermission(currentUser, PERMISSIONS.TASKS_EDIT_CALL_DETAILS)
-    ) {
-      throw new ForbiddenError("You do not have permission to set call details");
-    }
 
     const title = data.title?.trim();
     if (!title) {
@@ -150,6 +145,8 @@ export const TaskService = {
     }
 
     const creatorName = await resolveCreatorName(currentUser);
+    const normalizedNotes =
+      data.notes !== undefined ? normalizeTaskNotes(data.notes) : null;
 
     return TaskRepository.create({
       title,
@@ -160,9 +157,10 @@ export const TaskService = {
       contactDetail: data.contactDetail?.trim() || null,
       contactPhone: data.contactPhone?.trim() || null,
       contactEmail: data.contactEmail?.trim()?.toLowerCase() || null,
-      // Result and status start as null/TODO on creation; call details allowed if permitted
-      callDuration: data.callDuration?.trim() || null,
-      callDetail: data.callDetail?.trim() || null,
+      notes: normalizedNotes ? (normalizedNotes as Prisma.InputJsonValue) : Prisma.DbNull,
+      callDuration: null,
+      callDetail: null,
+      callAudioUrl: null,
       result: null,
       creatorName,
       createdBy: { connect: { id: currentUser.id } },
@@ -200,8 +198,8 @@ export const TaskService = {
       contactDetail?: string | null;
       contactPhone?: string | null;
       contactEmail?: string | null;
-      callDuration?: string | null;
-      callDetail?: string | null;
+      notes?: TaskNotes | null;
+      callAudioUrl?: string | null;
       result?: TaskResult | null;
     },
   ) {
@@ -219,20 +217,20 @@ export const TaskService = {
     const canAssignTask =
       hasPermission(currentUser, PERMISSIONS.TASKS_ASSIGN) &&
       (canEditAny || task.createdById === currentUser.id);
-    const canEditCallDetails =
-      hasPermission(currentUser, PERMISSIONS.TASKS_EDIT_CALL_DETAILS) &&
-      (canEditAny || isAssignee || canEditOwn);
+    const canEditCallAudio =
+      hasPermission(currentUser, PERMISSIONS.TASKS_EDIT_CALL_AUDIO) &&
+      (canEditAny || isAssignee);
     const canEditResult =
       hasPermission(currentUser, PERMISSIONS.TASKS_EDIT_RESULT) &&
-      (canEditAny || isAssignee || canEditOwn);
+      (canEditAny || isAssignee);
     const canEditStatus =
       hasPermission(currentUser, PERMISSIONS.TASKS_EDIT_STATUS) &&
-      (canEditAny || isAssignee || canEditOwn);
+      (canEditAny || isAssignee);
 
     if (
       !canEditTaskDetails &&
       !canAssignTask &&
-      !canEditCallDetails &&
+      !canEditCallAudio &&
       !canEditResult &&
       !canEditStatus
     ) {
@@ -252,11 +250,11 @@ export const TaskService = {
       data.dueDate !== undefined ||
       data.contactDetail !== undefined ||
       data.contactPhone !== undefined ||
-      data.contactEmail !== undefined;
+      data.contactEmail !== undefined ||
+      data.notes !== undefined;
 
     const hasAssignmentEdit = data.assignedToId !== undefined;
-    const hasCallDetailEdits =
-      data.callDuration !== undefined || data.callDetail !== undefined;
+    const hasCallAudioEdit = data.callAudioUrl !== undefined;
     const hasResultEdit = data.result !== undefined;
     const hasStatusEdit = data.status !== undefined;
 
@@ -272,9 +270,9 @@ export const TaskService = {
       );
     }
 
-    if (hasCallDetailEdits && !canEditCallDetails) {
+    if (hasCallAudioEdit && !canEditCallAudio) {
       throw new ForbiddenError(
-        "You do not have permission to edit call details",
+        "Only assigned Callers or Administrators can upload or modify call audio",
       );
     }
 
@@ -375,7 +373,15 @@ export const TaskService = {
       }
     }
 
-    return TaskRepository.update(taskId, {
+    const nextAudioUrl =
+      data.callAudioUrl !== undefined
+        ? data.callAudioUrl?.trim() || null
+        : undefined;
+
+    const normalizedNotes =
+      data.notes !== undefined ? normalizeTaskNotes(data.notes) : undefined;
+
+    const updated = await TaskRepository.update(taskId, {
       ...(data.title !== undefined ? { title: data.title.trim() } : {}),
       ...(data.description !== undefined
         ? { description: data.description?.trim() || null }
@@ -397,12 +403,14 @@ export const TaskService = {
       ...(data.contactEmail !== undefined
         ? { contactEmail: data.contactEmail?.trim()?.toLowerCase() || null }
         : {}),
-      ...(data.callDuration !== undefined
-        ? { callDuration: data.callDuration?.trim() || null }
+      ...(normalizedNotes !== undefined
+        ? {
+            notes: normalizedNotes
+              ? (normalizedNotes as Prisma.InputJsonValue)
+              : Prisma.DbNull,
+          }
         : {}),
-      ...(data.callDetail !== undefined
-        ? { callDetail: data.callDetail?.trim() || null }
-        : {}),
+      ...(nextAudioUrl !== undefined ? { callAudioUrl: nextAudioUrl } : {}),
       ...(data.result !== undefined ? { result: data.result } : {}),
       ...(assignedToUpdate ? { assignedTo: assignedToUpdate } : {}),
       ...(businessTypeUpdate ? { businessType: businessTypeUpdate } : {}),
@@ -413,6 +421,16 @@ export const TaskService = {
         ? { baseInstruction: baseInstructionUpdate }
         : {}),
     });
+
+    if (
+      nextAudioUrl !== undefined &&
+      task.callAudioUrl &&
+      task.callAudioUrl !== nextAudioUrl
+    ) {
+      void storageService.deleteFile(task.callAudioUrl).catch(() => {});
+    }
+
+    return updated;
   },
 
   async updateTaskStatus(
@@ -457,6 +475,9 @@ export const TaskService = {
     }
 
     await TaskRepository.delete(taskId);
+    if (task.callAudioUrl) {
+      void storageService.deleteFile(task.callAudioUrl).catch(() => {});
+    }
     return { id: taskId, deleted: true };
   },
 };

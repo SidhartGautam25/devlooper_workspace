@@ -9,6 +9,7 @@ import {
   type TaskResult,
   type TaskStatus,
 } from "@/lib/api/client";
+import type { TaskNotes } from "@/lib/tasks/notes";
 
 export function useTasks() {
   return useQuery({
@@ -43,8 +44,7 @@ export function useCreateTask() {
       contactDetail?: string | null;
       contactPhone?: string | null;
       contactEmail?: string | null;
-      callDuration?: string | null;
-      callDetail?: string | null;
+      notes?: TaskNotes | null;
     }) =>
       apiFetch<Task>("/api/tasks", {
         method: "POST",
@@ -82,8 +82,8 @@ export function useUpdateTask() {
       contactDetail?: string | null;
       contactPhone?: string | null;
       contactEmail?: string | null;
-      callDuration?: string | null;
-      callDetail?: string | null;
+      notes?: TaskNotes | null;
+      callAudioUrl?: string | null;
       result?: TaskResult | null;
     }) =>
       apiFetch<Task>(`/api/tasks/${id}`, {
@@ -126,6 +126,30 @@ export function useDeleteTask() {
       void queryClient.invalidateQueries({ queryKey: ["stats"] });
       void queryClient.invalidateQueries({ queryKey: ["employees"] });
       void queryClient.invalidateQueries({ queryKey: ["base-instructions"] });
+    },
+  });
+}
+
+export function useUploadTaskAudio() {
+  return useMutation({
+    mutationFn: async (file: File) => {
+      const formData = new FormData();
+      formData.append("audio", file);
+
+      const response = await fetch("/api/tasks/audio", {
+        method: "POST",
+        body: formData,
+      });
+
+      const payload = (await response.json()) as
+        | { success: true; data: { url: string; filename: string } }
+        | { success: false; error: string };
+
+      if (!payload.success) {
+        throw new Error(payload.error || "Failed to upload audio recording");
+      }
+
+      return payload.data;
     },
   });
 }

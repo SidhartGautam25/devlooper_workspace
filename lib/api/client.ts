@@ -1,3 +1,5 @@
+import type { TaskNotes } from "@/lib/tasks/notes";
+
 export type Role = "SUPERUSER" | "EMPLOYEE" | "USER";
 export type TaskStatus = "TODO" | "IN_PROGRESS" | "REVIEW" | "COMPLETED";
 export type TaskPriority = "LOW" | "MEDIUM" | "HIGH" | "URGENT";
@@ -157,8 +159,8 @@ export type Task = {
   contactDetail: string | null;
   contactPhone: string | null;
   contactEmail: string | null;
-  callDuration: string | null;
-  callDetail: string | null;
+  notes?: TaskNotes | null;
+  callAudioUrl: string | null;
   result: TaskResult | null;
   createdById: string;
   creatorName?: string | null;

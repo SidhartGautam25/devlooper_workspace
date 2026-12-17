@@ -5,11 +5,14 @@ import {
   Building2,
   Calendar,
   Clock,
+  ExternalLink,
   Globe,
   Layers,
+  ListChecks,
   Lock,
   Mail,
   MapPin,
+  Mic,
   Pencil,
   Phone,
   PhoneCall,
@@ -20,6 +23,7 @@ import {
 import { Badge } from "@/components/admin/badge";
 import { Modal } from "@/components/admin/modal";
 import type { Task } from "@/lib/api/client";
+import { normalizeTaskNotes } from "@/lib/tasks/notes";
 
 export function TaskDetailModal({
   task,
@@ -41,6 +45,7 @@ export function TaskDetailModal({
   onLogCall: () => void;
 }) {
   const creatorName = task.creatorName || task.createdBy?.name || "—";
+  const parsedNotes = normalizeTaskNotes(task.notes);
 
   return (
     <Modal title={task.title} onClose={onClose} size="2xl">
@@ -292,11 +297,71 @@ export function TaskDetailModal({
           </div>
         </div>
 
-        {/* 6. Call Execution & Outcome */}
+        {/* 6. Notes for Caller (Talking Points & Links) */}
+        <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-4 space-y-4">
+          <p className="text-xs font-semibold uppercase tracking-wider text-amber-300 flex items-center gap-1.5">
+            <ListChecks className="h-4 w-4" />
+            Notes for Caller (Points & Links)
+          </p>
+
+          {parsedNotes ? (
+            <div className="space-y-4">
+              {parsedNotes.points.length > 0 ? (
+                <div className="space-y-2">
+                  <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                    Points to Keep in Mind ({parsedNotes.points.length})
+                  </p>
+                  <ul className="space-y-1.5 rounded-lg border border-slate-800 bg-slate-950/60 p-3.5">
+                    {parsedNotes.points.map((point, index) => (
+                      <li
+                        key={`${index}-${point}`}
+                        className="flex items-start gap-2.5 text-sm text-slate-200"
+                      >
+                        <span className="mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-amber-500/20 text-xs font-semibold text-amber-300">
+                          {index + 1}
+                        </span>
+                        <span className="leading-relaxed">{point}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
+
+              {parsedNotes.links.length > 0 ? (
+                <div className="space-y-2">
+                  <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                    Reference Links ({parsedNotes.links.length})
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    {parsedNotes.links.map((link, index) => (
+                      <a
+                        key={`${index}-${link.url}`}
+                        href={link.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-500/30 bg-indigo-500/10 px-3 py-2 text-sm font-medium text-indigo-300 hover:bg-indigo-500/20 transition"
+                      >
+                        <ExternalLink className="h-3.5 w-3.5 shrink-0" />
+                        <span>{link.label}</span>
+                      </a>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
+            </div>
+          ) : (
+            <p className="text-sm text-slate-400">
+              No notes or reference links added for this task.
+            </p>
+          )}
+        </div>
+
+        {/* 7. Call Audio Recording & Outcome */}
         <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-4 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-              Call Execution & Outcome
+            <p className="text-xs font-semibold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
+              <Mic className="h-4 w-4 text-indigo-400" />
+              Call Audio Recording & Outcome
             </p>
             {task.result ? (
               <Badge value={task.result} />
@@ -305,27 +370,28 @@ export function TaskDetailModal({
             )}
           </div>
 
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div>
-              <span className="text-xs text-slate-400">Call Duration</span>
-              <p className="mt-1 text-base font-medium text-white">
-                {task.callDuration || "Not recorded"}
+          {task.callAudioUrl ? (
+            <div className="space-y-2 rounded-lg border border-slate-800 bg-slate-900/70 p-3">
+              <p className="text-xs font-medium text-slate-300">
+                Recorded Call Audio
               </p>
+              <audio
+                controls
+                preload="metadata"
+                src={task.callAudioUrl}
+                className="w-full"
+              />
             </div>
-            <div>
-              <span className="text-xs text-slate-400">Last Updated</span>
-              <p className="mt-1 text-sm text-slate-300">
-                {new Date(task.updatedAt).toLocaleString()}
-              </p>
-            </div>
-          </div>
+          ) : (
+            <p className="text-sm text-slate-400">
+              No call audio recording uploaded yet.
+            </p>
+          )}
 
           <div>
-            <span className="text-xs text-slate-400">
-              Call Details & Discussion Notes
-            </span>
-            <p className="mt-1.5 whitespace-pre-wrap text-sm leading-relaxed text-slate-200">
-              {task.callDetail || "No call notes recorded yet."}
+            <span className="text-xs text-slate-400">Last Updated</span>
+            <p className="mt-1 text-sm text-slate-300">
+              {new Date(task.updatedAt).toLocaleString()}
             </p>
           </div>
         </div>

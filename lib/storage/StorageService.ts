@@ -47,6 +47,24 @@ export function getMimeType(filename: string): string {
     case ".tiff":
     case ".tif":
       return "image/tiff";
+    case ".mp3":
+      return "audio/mpeg";
+    case ".wav":
+      return "audio/wav";
+    case ".ogg":
+      return "audio/ogg";
+    case ".webm":
+      return "audio/webm";
+    case ".m4a":
+      return "audio/mp4";
+    case ".mp4":
+      return "audio/mp4";
+    case ".aac":
+      return "audio/aac";
+    case ".flac":
+      return "audio/flac";
+    case ".opus":
+      return "audio/opus";
     default:
       return "application/octet-stream";
   }
